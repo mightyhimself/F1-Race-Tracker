@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+
+{% block title %}F1 Race Tracker — Session Selector{% endblock %}
+
+{% block main_class %}{% endblock %}
+
+{% block hero %}
+<section class="hero-banner">
+  <div class="hero-overlay"></div>
+  <div class="container position-relative hero-inner">
+    <div class="row align-items-center g-4">
+      <div class="col-lg-9 col-xl-8">
+        <div class="d-inline-flex align-items-center gap-2 hero-eyebrow mb-3">
+          <span class="live-dot"></span>
+          <span class="font-mono text-uppercase">Accurate Timing Records · 2023 – Present</span>
+        </div>
+
+        <h1 class="hero-title mb-2">
+          FORMULA 1 <span class="text-f1-red">RACE TRACKER</span>
+        </h1>
+        <p class="hero-subtitle mb-4">
+          Step onto the pit wall. Replay every lap on track, compare drivers corner by corner, and decode race strategies and weekend weather.
+        </p>
+
+        <div
+          id="session-selector-form"
+          class="pitwall-console p-3 p-md-4 rounded-3"
+          data-preselected-gp="{{ selected.gp }}"
+          data-preselected-session="{{ selected.session }}"
+        >
+          <div class="mb-3">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+              <span class="console-label">01 · Season</span>
+              <span id="selected-year-badge" class="font-mono small text-f1-red fw-semibold"></span>
+            </div>
+            {% set active_year = selected.year or (seasons[0]|string) %}
+            <div id="year-pills" class="d-flex flex-wrap gap-1">
+              {% for season in seasons %}
+                <button
+                  type="button"
+                  class="year-pill font-mono {% if active_year == season|string %}active{% endif %}"
+                  data-year="{{ season }}"
+                >
+                  {{ season }}
+                </button>
+              {% endfor %}
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label for="gp-select" class="console-label mb-2 d-block">02 · Grand Prix</label>
+            <select id="gp-select" class="form-select console-select" disabled>
+              <option value="">Loading events...</option>
+            </select>
+            <div id="weekend-meta" class="weekend-meta mt-2 d-flex flex-wrap align-items-center gap-2 small font-mono">
+              <span class="text-muted">Selecting weekend...</span>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <span class="console-label mb-2 d-block">03 · Session</span>
+            <div id="session-chips" class="d-flex flex-wrap gap-2">
+              <span class="text-muted small">Choose a Grand Prix to view sessions...</span>
+            </div>
+          </div>
+
+          <div id="selector-error" class="alert alert-danger mt-2 mb-3 py-2 small d-none" role="alert"></div>
+
+          <div class="pt-3 border-top border-secondary border-opacity-25">
+            <span class="console-label mb-2 d-block">04 · Open Analysis</span>
+            <div class="d-flex flex-wrap gap-2">
+              <a
+                id="console-btn-race-map"
+                href="#"
+                data-base-url="{{ url_for('analysis.race_map') }}"
+                data-race-only="true"
+                class="btn btn-f1 px-3 py-2 fw-bold console-link disabled"
+              >
+                2D Race Map &rarr;
+              </a>
+              <a
+                id="console-btn-h2h"
+                href="#"
+                data-base-url="{{ url_for('analysis.head_to_head') }}"
+                class="btn btn-console px-3 py-2 fw-semibold console-link disabled"
+              >
+                Head-to-Head Comparisons
+              </a>
+              <a
+                href="#"
+                data-base-url="{{ url_for('analysis.strategy') }}"
+                class="btn btn-console px-3 py-2 fw-semibold console-link triggers-loading disabled"
+              >
+                Race Strategy &amp; Pace
+              </a>
+              <a
+                href="#"
+                data-base-url="{{ url_for('analysis.weekend_stats') }}"
+                class="btn btn-console px-3 py-2 fw-semibold console-link triggers-loading disabled"
+              >
+                Weekend Statistics
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/selector.js') }}"></script>
+{% endblock %}
