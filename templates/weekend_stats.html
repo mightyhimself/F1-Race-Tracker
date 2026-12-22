@@ -67,21 +67,17 @@
     <div class="console-label text-f1-red mb-1">
       {{ summary.year }} &middot; {{ summary.session_name }}
     </div>
-    <h1 class="fw-black mb-1" style="font-weight: 900; letter-spacing: 0.02em;">
+    <h1 class="mb-1" style="font-weight: 900; letter-spacing: 0.02em;">
       Weekend <span class="text-f1-red">Statistics</span>
     </h1>
     <p class="text-muted mb-0">
       {{ summary.event_name }}
-      {% if summary.location or summary.country %}
-        &middot; {{ summary.location }}{% if summary.location and summary.country %}, {% endif %}{{ summary.country }}
-      {% endif %}
       {% if summary.date %}
         &middot; <span class="font-mono">{{ summary.date }}</span>
       {% endif %}
     </p>
   </header>
 
-  <!-- Top KPI Cards -->
   <div class="row g-3 mb-4">
     <div class="col-6 col-lg-3">
       <div class="kpi-card rounded-3 p-3 h-100">
@@ -130,7 +126,6 @@
     </div>
   </div>
 
-  <!-- Section 01: Theoretical vs. Actual Best Laps -->
   <section class="mb-4">
     <div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-2">
       <div>
@@ -208,7 +203,6 @@
     </div>
   </section>
 
-  <!-- Section 02: Top Speeds -->
   <section class="mb-4">
     <div class="mb-2">
       <div class="console-label">02 &middot; Speed Trap</div>
@@ -223,7 +217,6 @@
     </div>
   </section>
 
-  <!-- Section 03: Weather Summary (5-stat bar only) -->
   <section class="mb-2">
     <div class="mb-2">
       <div class="console-label">03 &middot; Weather Summary</div>
@@ -288,7 +281,6 @@
 <script>
   document.addEventListener("DOMContentLoaded", function () {
     const table = document.getElementById("best-laps-table");
-    if (!table) return;
 
     const headers = table.querySelectorAll("th.sortable-th");
     const tbody = table.querySelector("tbody");
@@ -309,8 +301,8 @@
         rows.sort(function (a, b) {
           const av = a.children[col].dataset.sortValue;
           const bv = b.children[col].dataset.sortValue;
-          const aEmpty = av === "" || av === undefined;
-          const bEmpty = bv === "" || bv === undefined;
+          const aEmpty = av === "";
+          const bEmpty = bv === "";
           if (aEmpty && bEmpty) return 0;
           if (aEmpty) return 1;
           if (bEmpty) return -1;
@@ -327,10 +319,10 @@
           const indicator = h.querySelector(".sort-indicator");
           if (parseInt(h.dataset.sortCol, 10) === activeCol) {
             h.classList.add("sorted");
-            if (indicator) indicator.textContent = activeDir === "asc" ? "▲" : "▼";
+            indicator.textContent = activeDir === "asc" ? "▲" : "▼";
           } else {
             h.classList.remove("sorted");
-            if (indicator) indicator.textContent = "";
+            indicator.textContent = "";
           }
         });
       });
