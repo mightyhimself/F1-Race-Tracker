@@ -19,3 +19,9 @@ SESSION_NAME_TO_CODE = {
     "Sprint Qualifying": "SQ",
     "Race": "R",
 }
+
+# Theme palette aligned with static/css/style.css
+BG_CARD = "#151520"
+GRID_COLOR = "#262636"
+TEXT_LIGHT = "#F3F3F7"
+TEXT_MUTED = "#9B9BB0"
