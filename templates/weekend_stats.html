@@ -1,0 +1,341 @@
+{% extends "base.html" %}
+
+{% block title %}Weekend Statistics — F1 Race Tracker{% endblock %}
+
+{% block head_extra %}
+{% if not error %}
+<script src="{{ plotly_js_cdn }}" charset="utf-8"></script>
+{% endif %}
+<style>
+  .best-time,
+  .f1-table tbody td.best-time,
+  .f1-table.table-hover > tbody > tr:hover > td.best-time {
+    color: #c084fc;
+    font-weight: 700;
+  }
+  .f1-table {
+    --bs-table-bg: transparent;
+    --bs-table-color: var(--f1-text);
+    --bs-table-border-color: var(--f1-border);
+    --bs-table-hover-bg: rgba(255, 255, 255, 0.035);
+    --bs-table-hover-color: #ffffff;
+  }
+  .f1-table thead th {
+    font-family: var(--f1-font-mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--f1-muted);
+    background-color: rgba(255, 255, 255, 0.03);
+    border-bottom: 1px solid var(--f1-border-strong);
+    white-space: nowrap;
+    padding-top: 0.85rem;
+    padding-bottom: 0.85rem;
+  }
+  .sortable-th {
+    cursor: pointer;
+    user-select: none;
+    transition: color 0.15s ease;
+  }
+  .sortable-th:hover,
+  .sortable-th.sorted {
+    color: #ffffff;
+  }
+  .sort-indicator {
+    display: inline-block;
+    width: 0.9em;
+    margin-left: 0.25rem;
+    font-size: 0.65rem;
+    color: var(--f1-red-bright);
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+{% if error %}
+  <div class="alert alert-danger f1-card" role="alert">
+    <strong>Unable to load session:</strong> {{ error }}
+    <div class="mt-3">
+      <a href="{{ url_for('main.index', year=selected.year, gp=selected.gp, session=selected.session) }}" class="btn btn-f1 btn-sm fw-bold">
+        Back to Session Selector
+      </a>
+    </div>
+  </div>
+{% else %}
+  <header class="mb-4">
+    <div class="console-label text-f1-red mb-1">
+      {{ summary.year }} &middot; {{ summary.session_name }}
+    </div>
+    <h1 class="fw-black mb-1" style="font-weight: 900; letter-spacing: 0.02em;">
+      Weekend <span class="text-f1-red">Statistics</span>
+    </h1>
+    <p class="text-muted mb-0">
+      {{ summary.event_name }}
+      {% if summary.location or summary.country %}
+        &middot; {{ summary.location }}{% if summary.location and summary.country %}, {% endif %}{{ summary.country }}
+      {% endif %}
+      {% if summary.date %}
+        &middot; <span class="font-mono">{{ summary.date }}</span>
+      {% endif %}
+    </p>
+  </header>
+
+  <!-- Top KPI Cards -->
+  <div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+      <div class="kpi-card rounded-3 p-3 h-100">
+        <div class="console-label mb-1">Circuit</div>
+        <div class="kpi-value">{{ summary.location or summary.country or '-' }}</div>
+        {% if summary.country and summary.location %}
+          <div class="small text-muted">{{ summary.country }}</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-6 col-lg-3">
+      <div class="kpi-card rounded-3 p-3 h-100">
+        <div class="console-label mb-1">Fastest Actual Lap</div>
+        <div class="kpi-value font-mono">{{ lap_stats.summary.fastest_actual_str or '-' }}</div>
+        {% if lap_stats.summary.fastest_actual_driver %}
+          <div class="small text-muted font-mono">{{ lap_stats.summary.fastest_actual_driver }}</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-6 col-lg-3">
+      <div class="kpi-card rounded-3 p-3 h-100">
+        <div class="console-label mb-1">Fastest Ideal Lap</div>
+        <div class="kpi-value font-mono">{{ lap_stats.summary.fastest_theoretical_str or '-' }}</div>
+        {% if lap_stats.summary.fastest_theoretical_driver %}
+          <div class="small text-muted font-mono">{{ lap_stats.summary.fastest_theoretical_driver }}</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-6 col-lg-3">
+      <div class="kpi-card rounded-3 p-3 h-100">
+        <div class="console-label mb-1">Top Speed</div>
+        <div class="kpi-value font-mono">
+          {% if top_speed_leader %}
+            {{ top_speed_leader.speed }} <span class="fs-6 text-muted fw-normal">km/h</span>
+          {% else %}
+            -
+          {% endif %}
+        </div>
+        {% if top_speed_leader %}
+          <div class="small text-muted font-mono">{{ top_speed_leader.driver }}</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Section 01: Theoretical vs. Actual Best Laps -->
+  <section class="mb-4">
+    <div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-2">
+      <div>
+        <div class="console-label">01 &middot; Best Laps</div>
+        <h2 class="h4 fw-bold mb-0">Theoretical vs. Actual Best Laps</h2>
+      </div>
+      <div class="small text-muted">
+        <span class="best-time">Purple</span> marks the session best. Click numeric headers to sort.
+      </div>
+    </div>
+
+    <div class="f1-card rounded-3 overflow-hidden">
+      {% if lap_stats.rows %}
+      <div class="table-responsive">
+        <table id="best-laps-table" class="table f1-table table-hover mb-0 align-middle">
+          <thead>
+            <tr>
+              <th scope="col" class="ps-3 sortable-th sorted" data-sort-col="0">Pos<span class="sort-indicator">▲</span></th>
+              <th scope="col">Driver</th>
+              <th scope="col" class="text-end sortable-th" data-sort-col="2">Actual Best<span class="sort-indicator"></span></th>
+              <th scope="col" class="text-end sortable-th" data-sort-col="3">Best S1<span class="sort-indicator"></span></th>
+              <th scope="col" class="text-end sortable-th" data-sort-col="4">Best S2<span class="sort-indicator"></span></th>
+              <th scope="col" class="text-end sortable-th" data-sort-col="5">Best S3<span class="sort-indicator"></span></th>
+              <th scope="col" class="text-end sortable-th" data-sort-col="6">Theoretical Best<span class="sort-indicator"></span></th>
+              <th scope="col" class="text-end pe-3 sortable-th" data-sort-col="7">Gap to Ideal<span class="sort-indicator"></span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in lap_stats.rows %}
+            <tr>
+              <td class="ps-3 text-muted font-mono" data-sort-value="{{ row.rank }}">{{ row.rank }}</td>
+              <td>
+                <div class="d-flex align-items-center gap-2">
+                  <span class="team-stripe" data-color="{{ row.team_color }}"></span>
+                  <div>
+                    <span class="fw-bold text-white">{{ row.driver }}</span>
+                    {% if row.team_name %}
+                      <span class="small text-muted ms-1 d-none d-sm-inline">{{ row.team_name }}</span>
+                    {% endif %}
+                  </div>
+                </div>
+              </td>
+              <td class="text-end font-mono {% if row.is_best_actual %}best-time{% elif row.actual_best is none %}text-muted{% else %}text-white fw-semibold{% endif %}"
+                  data-sort-value="{{ row.actual_best if row.actual_best is not none else '' }}">
+                {{ row.actual_best_str }}
+              </td>
+              <td class="text-end font-mono {% if row.is_best_s1 %}best-time{% elif row.best_s1 is none %}text-muted{% endif %}"
+                  data-sort-value="{{ row.best_s1 if row.best_s1 is not none else '' }}">
+                {{ row.best_s1_str }}
+              </td>
+              <td class="text-end font-mono {% if row.is_best_s2 %}best-time{% elif row.best_s2 is none %}text-muted{% endif %}"
+                  data-sort-value="{{ row.best_s2 if row.best_s2 is not none else '' }}">
+                {{ row.best_s2_str }}
+              </td>
+              <td class="text-end font-mono {% if row.is_best_s3 %}best-time{% elif row.best_s3 is none %}text-muted{% endif %}"
+                  data-sort-value="{{ row.best_s3 if row.best_s3 is not none else '' }}">
+                {{ row.best_s3_str }}
+              </td>
+              <td class="text-end font-mono {% if row.is_best_theoretical %}best-time{% elif row.theoretical_best is none %}text-muted{% endif %}"
+                  data-sort-value="{{ row.theoretical_best if row.theoretical_best is not none else '' }}">
+                {{ row.theoretical_best_str }}
+              </td>
+              <td class="text-end pe-3 text-muted font-mono"
+                  data-sort-value="{{ row.delta if row.delta is not none else '' }}">
+                {{ row.delta_str }}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="p-4 text-muted">No lap or sector timing data is available for this session.</div>
+      {% endif %}
+    </div>
+  </section>
+
+  <!-- Section 02: Top Speeds -->
+  <section class="mb-4">
+    <div class="mb-2">
+      <div class="console-label">02 &middot; Speed Trap</div>
+      <h2 class="h4 fw-bold mb-0">Top Speeds at the Speed Trap</h2>
+    </div>
+    <div class="f1-card rounded-3 p-3 p-md-4">
+      {% if top_speeds_chart %}
+        {{ top_speeds_chart|safe }}
+      {% else %}
+        <div class="text-muted">Speed trap data is not available for this session.</div>
+      {% endif %}
+    </div>
+  </section>
+
+  <!-- Section 03: Weather Summary (5-stat bar only) -->
+  <section class="mb-2">
+    <div class="mb-2">
+      <div class="console-label">03 &middot; Weather Summary</div>
+      <h2 class="h4 fw-bold mb-0">Track &amp; Air Conditions</h2>
+    </div>
+    <div class="f1-card rounded-3 p-3 p-md-4">
+      {% if weather %}
+      <div class="row g-3 text-center text-md-start">
+        <div class="col-6 col-md">
+          <div class="console-label mb-1">Track Temp</div>
+          <div class="fw-bold font-mono text-white">
+            {% if weather.track_min is not none and weather.track_max is not none %}
+              {{ weather.track_min }}&deg;C &ndash; {{ weather.track_max }}&deg;C
+            {% else %}
+              -
+            {% endif %}
+          </div>
+        </div>
+        <div class="col-6 col-md">
+          <div class="console-label mb-1">Air Temp</div>
+          <div class="fw-bold font-mono text-white">
+            {% if weather.air_min is not none and weather.air_max is not none %}
+              {{ weather.air_min }}&deg;C &ndash; {{ weather.air_max }}&deg;C
+            {% else %}
+              -
+            {% endif %}
+          </div>
+        </div>
+        <div class="col-6 col-md">
+          <div class="console-label mb-1">Avg Humidity</div>
+          <div class="fw-bold font-mono text-white">
+            {% if weather.humidity_avg is not none %}{{ weather.humidity_avg }}%{% else %}-{% endif %}
+          </div>
+        </div>
+        <div class="col-6 col-md">
+          <div class="console-label mb-1">Peak Wind</div>
+          <div class="fw-bold font-mono text-white">
+            {% if weather.wind_max is not none %}{{ weather.wind_max }} m/s{% else %}-{% endif %}
+          </div>
+        </div>
+        <div class="col-12 col-md">
+          <div class="console-label mb-1">Rainfall</div>
+          <div class="fw-bold font-mono text-white">
+            {% if weather.had_rain %}
+              Yes ({{ weather.rain_periods_count }} {{ 'period' if weather.rain_periods_count == 1 else 'periods' }})
+            {% else %}
+              None (Dry)
+            {% endif %}
+          </div>
+        </div>
+      </div>
+      {% else %}
+      <div class="text-muted">Weather data is not available for this session.</div>
+      {% endif %}
+    </div>
+  </section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if not error and lap_stats.rows %}
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    const table = document.getElementById("best-laps-table");
+    if (!table) return;
+
+    const headers = table.querySelectorAll("th.sortable-th");
+    const tbody = table.querySelector("tbody");
+    let activeCol = 0;
+    let activeDir = "asc";
+
+    headers.forEach(function (th) {
+      th.addEventListener("click", function () {
+        const col = parseInt(th.dataset.sortCol, 10);
+        if (activeCol === col) {
+          activeDir = activeDir === "asc" ? "desc" : "asc";
+        } else {
+          activeCol = col;
+          activeDir = "asc";
+        }
+
+        const rows = Array.from(tbody.querySelectorAll("tr"));
+        rows.sort(function (a, b) {
+          const av = a.children[col].dataset.sortValue;
+          const bv = b.children[col].dataset.sortValue;
+          const aEmpty = av === "" || av === undefined;
+          const bEmpty = bv === "" || bv === undefined;
+          if (aEmpty && bEmpty) return 0;
+          if (aEmpty) return 1;
+          if (bEmpty) return -1;
+
+          const cmp = parseFloat(av) - parseFloat(bv);
+          return activeDir === "asc" ? cmp : -cmp;
+        });
+
+        rows.forEach(function (row) {
+          tbody.appendChild(row);
+        });
+
+        headers.forEach(function (h) {
+          const indicator = h.querySelector(".sort-indicator");
+          if (parseInt(h.dataset.sortCol, 10) === activeCol) {
+            h.classList.add("sorted");
+            if (indicator) indicator.textContent = activeDir === "asc" ? "▲" : "▼";
+          } else {
+            h.classList.remove("sorted");
+            if (indicator) indicator.textContent = "";
+          }
+        });
+      });
+    });
+  });
+</script>
+{% endif %}
+{% endblock %}
