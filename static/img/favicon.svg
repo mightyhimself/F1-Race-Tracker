@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="f1-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff1e16"/>
+      <stop offset="100%" stop-color="#b80400"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(32 32) skewX(-8) translate(-32 -32)">
+    <rect x="6" y="12" width="52" height="40" rx="8" fill="url(#f1-grad)"/>
+    <text
+      x="32"
+      y="43"
+      text-anchor="middle"
+      fill="#ffffff"
+      font-family="system-ui, -apple-system, 'Titillium Web', sans-serif"
+      font-size="30"
+      font-weight="900"
+      letter-spacing="-1"
+    >F1</text>
+  </g>
+</svg>
