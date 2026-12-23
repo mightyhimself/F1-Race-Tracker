@@ -203,12 +203,12 @@ def make_legend_item(color, color_name, driver_name):
 def build_map_guide():
     return html.Div(
         [
-            html.Span("How to read", className="console-label text-f1-red me-1"),
+            html.Span("How to read:", className="console-label text-f1-red me-1"),
             make_legend_item(H2H_DRIVER1_COLOR, "Red", "Driver 1"),
             html.Span("·", className="text-muted"),
             make_legend_item(H2H_DRIVER2_COLOR, "Dark Blue", "Driver 2"),
             html.Span("·", className="text-muted"),
-            html.Span("Hover any segment for delta, speed, throttle, braking, and min gear"),
+            html.Span("Hover any segment for Delta, Speed, Throttle, Braking, and Min Gear"),
         ],
         className="chart-guide d-flex flex-wrap align-items-center gap-3 px-3 py-2 rounded-2 mb-3 small",
     )

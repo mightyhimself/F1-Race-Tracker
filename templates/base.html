@@ -68,7 +68,7 @@
           </li>
           <li class="nav-item">
             <a
-              class="nav-link nav-analysis-link {% if active_tab == 'head_to_head' %}active{% endif %} {% if not has_session %}disabled{% endif %}"
+              class="nav-link nav-analysis-link triggers-loading {% if active_tab == 'head_to_head' %}active{% endif %} {% if not has_session %}disabled{% endif %}"
               data-base-url="{{ url_for('analysis.head_to_head') }}"
               href="{{ url_for('analysis.head_to_head', year=selected.year, gp=selected.gp, session=selected.session) if has_session else '#' }}"
             >
