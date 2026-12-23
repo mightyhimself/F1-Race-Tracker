@@ -1,6 +1,8 @@
 import json
 import os
+import threading
 import time
+from dataclasses import dataclass
 
 import pandas as pd
 import requests
@@ -10,10 +12,37 @@ from config import (
     MIN_SEASON,
     OPENF1_BASE_URL,
     OPENF1_CACHE_DIR,
+    SESSION_CACHE_MAX_SIZE,
+    SESSION_CODE_TO_NAME,
     SESSION_NAME_TO_CODE,
 )
 
+REQUEST_DELAY = 0.35
+REQUEST_TIMEOUT = 25
+RETRY_DELAY = 1.0
+MAX_ATTEMPTS = 3
+
+_session_cache = {}
+_fetch_lock = threading.Lock()
 _last_request_time = 0.0
+
+
+@dataclass
+class SessionData:
+    session_key: int
+    year: int
+    gp_name: str
+    session_code: str
+    session_name: str
+    country: str
+    location: str
+    date_start: str
+    driver_colors: dict
+    driver_teams: dict
+    driver_num_to_code: dict
+    laps: pd.DataFrame
+    weather_data: pd.DataFrame
+    session_results: list = None
 
 
 def init_cache():
@@ -23,65 +52,103 @@ def init_cache():
 def parse_utc_timestamp(value):
     if value is None or pd.isna(value):
         return None
-    ts = pd.to_datetime(value, errors="coerce", utc=True, format="ISO8601")
-    return None if pd.isna(ts) else ts
+    timestamp = pd.to_datetime(value, errors="coerce", utc=True, format="ISO8601")
+    return None if pd.isna(timestamp) else timestamp
+
+
+def _has_started(start_time):
+    return start_time is None or start_time <= pd.Timestamp.now(tz="UTC")
+
+
+def _read_cache(cache_path):
+    if not os.path.exists(cache_path):
+        return None
+    try:
+        with open(cache_path, "r", encoding="utf-8") as file:
+            return json.load(file)
+    except (OSError, ValueError):
+        return None
+
+
+def _save_cache(cache_path, data):
+    with open(cache_path, "w", encoding="utf-8") as file:
+        json.dump(data, file)
+
+
+def _wait_before_request():
+    global _last_request_time
+    elapsed = time.time() - _last_request_time
+    if _last_request_time > 0 and elapsed < REQUEST_DELAY:
+        time.sleep(REQUEST_DELAY - elapsed)
+    _last_request_time = time.time()
+
+
+def _send_request(url, params):
+    if isinstance(params, str):
+        return requests.get(f"{url}?{params}", timeout=REQUEST_TIMEOUT)
+    return requests.get(url, params=params, timeout=REQUEST_TIMEOUT)
+
+
+def _read_response(response):
+    if response.status_code == 404:
+        return []
+
+    if not response.ok:
+        raise RuntimeError(f"Timing data request failed (HTTP {response.status_code}).")
+
+    try:
+        data = response.json()
+    except ValueError:
+        raise RuntimeError("Invalid JSON received from timing data service.")
+
+    if not isinstance(data, list):
+        raise RuntimeError(f"Timing data service error: {data}")
+
+    return data
 
 
 def _fetch_openf1(endpoint, params, cache_filename):
-    global _last_request_time
     init_cache()
     cache_path = os.path.join(OPENF1_CACHE_DIR, cache_filename)
-
-    if os.path.exists(cache_path):
-        try:
-            with open(cache_path, "r", encoding="utf-8") as fh:
-                return json.load(fh)
-        except (OSError, ValueError):
-            pass
-
     url = f"{OPENF1_BASE_URL}/{endpoint}"
     last_error = None
 
-    for _ in range(3):
-        elapsed = time.time() - _last_request_time
-        if _last_request_time > 0 and elapsed < 0.35:
-            time.sleep(0.35 - elapsed)
-        _last_request_time = time.time()
+    with _fetch_lock:
+        cached_data = _read_cache(cache_path)
+        if cached_data is not None:
+            return cached_data
 
-        try:
-            response = requests.get(url, params=params, timeout=25)
-        except requests.RequestException as exc:
-            last_error = exc
-            time.sleep(1.0)
-            continue
+        for _ in range(MAX_ATTEMPTS):
+            _wait_before_request()
 
-        if response.status_code == 429 or response.status_code >= 500:
-            last_error = f"HTTP {response.status_code}"
-            time.sleep(1.0)
-            continue
+            try:
+                response = _send_request(url, params)
+            except requests.RequestException as error:
+                last_error = error
+                time.sleep(RETRY_DELAY)
+                continue
 
-        if response.status_code == 404:
-            return []
+            if response.status_code == 429 or response.status_code >= 500:
+                last_error = f"HTTP {response.status_code}"
+                time.sleep(RETRY_DELAY)
+                continue
 
-        if not response.ok:
-            raise RuntimeError(f"Timing data request failed (HTTP {response.status_code}).")
+            data = _read_response(response)
+            if data:
+                _save_cache(cache_path, data)
+            return data
 
-        try:
-            data = response.json()
-        except ValueError:
-            raise RuntimeError("Invalid JSON received from timing data service.")
+        raise RuntimeError(f"Could not reach timing data service: {last_error}")
 
-        if not isinstance(data, list):
-            detail = data.get("detail", str(data)) if isinstance(data, dict) else str(data)
-            raise RuntimeError(f"Timing data service error: {detail}")
 
-        if data:
-            with open(cache_path, "w", encoding="utf-8") as fh:
-                json.dump(data, fh)
+def _fetch_meetings(year):
+    year = int(year)
+    return _fetch_openf1("meetings", {"year": year}, f"meetings_{year}.json")
 
-        return data
 
-    raise RuntimeError(f"Could not reach timing data service: {last_error}")
+def _fetch_sessions(year):
+    year = int(year)
+    return _fetch_openf1("sessions", {"year": year}, f"sessions_{year}.json")
 
 
 def get_available_seasons():
@@ -89,10 +156,8 @@ def get_available_seasons():
 
 
 def get_events_for_year(year):
-    year_int = int(year)
-    meetings = _fetch_openf1("meetings", {"year": year_int}, f"meetings_{year_int}.json")
-    meetings.sort(key=lambda m: m.get("date_start") or "")
-    now_utc = pd.Timestamp.now(tz="UTC")
+    meetings = _fetch_meetings(year)
+    meetings.sort(key=lambda meeting: meeting.get("date_start") or "")
     events = []
     round_num = 0
 
@@ -102,8 +167,8 @@ def get_events_for_year(year):
             continue
 
         round_num += 1
-        start_ts = parse_utc_timestamp(meeting.get("date_start"))
-        if start_ts is not None and start_ts > now_utc:
+        start_time = parse_utc_timestamp(meeting.get("date_start"))
+        if not _has_started(start_time):
             continue
 
         events.append(
@@ -112,7 +177,7 @@ def get_events_for_year(year):
                 "name": name,
                 "country": str(meeting.get("country_name", "")),
                 "location": str(meeting.get("location", "")),
-                "date": start_ts.strftime("%Y-%m-%d") if start_ts is not None else "",
+                "date": start_time.strftime("%Y-%m-%d") if start_time is not None else "",
                 "meeting_key": meeting.get("meeting_key"),
             }
         )
@@ -121,10 +186,8 @@ def get_events_for_year(year):
 
 
 def _find_meeting(year, gp_name):
-    year_int = int(year)
     target = str(gp_name).strip()
-    meetings = _fetch_openf1("meetings", {"year": year_int}, f"meetings_{year_int}.json")
-    for meeting in meetings:
+    for meeting in _fetch_meetings(year):
         if str(meeting.get("meeting_name", "")).strip() == target:
             return meeting
     return None
@@ -135,70 +198,31 @@ def get_sessions_for_event(year, gp_name):
     if meeting is None:
         return None
 
-    year_int = int(year)
     meeting_key = meeting.get("meeting_key")
-    now_utc = pd.Timestamp.now(tz="UTC")
-    all_sessions = _fetch_openf1("sessions", {"year": year_int}, f"sessions_{year_int}.json")
-    matching = [s for s in all_sessions if s.get("meeting_key") == meeting_key]
-    matching.sort(key=lambda s: s.get("date_start") or "")
+    event_sessions = [
+        session for session in _fetch_sessions(year) if session.get("meeting_key") == meeting_key
+    ]
+    event_sessions.sort(key=lambda session: session.get("date_start") or "")
 
     sessions = []
-    for s in matching:
-        session_name = str(s.get("session_name", "")).strip()
+    for session in event_sessions:
+        session_name = str(session.get("session_name", "")).strip()
         if not session_name:
             continue
 
-        start_ts = parse_utc_timestamp(s.get("date_start"))
-        if start_ts is not None and start_ts > now_utc:
+        start_time = parse_utc_timestamp(session.get("date_start"))
+        if not _has_started(start_time):
             continue
 
         sessions.append(
             {
                 "code": SESSION_NAME_TO_CODE.get(session_name, session_name),
                 "name": session_name,
-                "session_key": s.get("session_key"),
+                "session_key": session.get("session_key"),
             }
         )
 
     return sessions
-
-
-_session_cache = {}
-SESSION_CACHE_MAX_SIZE = 3
-SESSION_CODE_TO_NAME = {code: name for name, code in SESSION_NAME_TO_CODE.items()}
-
-
-class SessionData:
-
-    def __init__(
-        self,
-        session_key,
-        year,
-        gp_name,
-        session_code,
-        session_name,
-        country="",
-        location="",
-        date_start="",
-        driver_colors=None,
-        driver_teams=None,
-        driver_num_to_code=None,
-        laps=None,
-        weather_data=None,
-    ):
-        self.session_key = session_key
-        self.year = year
-        self.gp_name = gp_name
-        self.session_code = session_code
-        self.session_name = session_name
-        self.country = country
-        self.location = location
-        self.date_start = date_start
-        self.driver_colors = driver_colors if driver_colors is not None else {}
-        self.driver_teams = driver_teams if driver_teams is not None else {}
-        self.driver_num_to_code = driver_num_to_code if driver_num_to_code is not None else {}
-        self.laps = laps if laps is not None else pd.DataFrame()
-        self.weather_data = weather_data if weather_data is not None else pd.DataFrame()
 
 
 def find_session_info(year, gp_name, session_code):
@@ -206,15 +230,12 @@ def find_session_info(year, gp_name, session_code):
     if meeting is None:
         raise ValueError(f"Grand Prix '{gp_name}' was not found in the {year} season.")
 
-    year_int = int(year)
-    all_sessions = _fetch_openf1("sessions", {"year": year_int}, f"sessions_{year_int}.json")
-
-    for s in all_sessions:
-        if s.get("meeting_key") != meeting.get("meeting_key"):
+    for session in _fetch_sessions(year):
+        if session.get("meeting_key") != meeting.get("meeting_key"):
             continue
-        s_name = str(s.get("session_name", "")).strip()
-        if SESSION_NAME_TO_CODE.get(s_name, s_name).upper() == session_code:
-            return meeting, s
+        session_name = str(session.get("session_name", "")).strip()
+        if SESSION_NAME_TO_CODE.get(session_name, session_name).upper() == session_code:
+            return meeting, session
 
     raise ValueError(f"Session '{session_code}' was not found for {gp_name} ({year}).")
 
@@ -226,6 +247,15 @@ def _normalize_color(raw_hex):
     return f"#{cleaned.upper()}" if len(cleaned) == 6 else "#FFFFFF"
 
 
+def _add_driver_columns(df, num_to_code, teams):
+    df["DriverNumber"] = pd.to_numeric(df["driver_number"], errors="coerce")
+    df = df.dropna(subset=["DriverNumber"]).copy()
+    df["DriverNumber"] = df["DriverNumber"].astype(int)
+    df["Driver"] = df["DriverNumber"].map(num_to_code).fillna(df["DriverNumber"].astype(str))
+    df["Team"] = df["Driver"].map(teams).fillna("")
+    return df
+
+
 def _build_drivers_info(raw_drivers):
     if not raw_drivers:
         return {}, {}, {}
@@ -234,15 +264,15 @@ def _build_drivers_info(raw_drivers):
     teams = {}
     num_to_code = {}
 
-    for d in raw_drivers:
-        num = d.get("driver_number")
-        code = d.get("name_acronym")
+    for driver in raw_drivers:
+        num = driver.get("driver_number")
+        code = driver.get("name_acronym")
         if num is None or not code:
             continue
         code_str = str(code).strip().upper()
         num_to_code[int(num)] = code_str
-        teams[code_str] = str(d.get("team_name") or "").strip()
-        colors[code_str] = _normalize_color(d.get("team_colour"))
+        teams[code_str] = str(driver.get("team_name") or "").strip()
+        colors[code_str] = _normalize_color(driver.get("team_colour"))
 
     return colors, teams, num_to_code
 
@@ -255,12 +285,7 @@ def _build_laps_df(raw_laps, num_to_code, teams):
     if "driver_number" not in df.columns:
         return pd.DataFrame()
 
-    df["DriverNumber"] = pd.to_numeric(df["driver_number"], errors="coerce")
-    df = df.dropna(subset=["DriverNumber"]).copy()
-    df["DriverNumber"] = df["DriverNumber"].astype(int)
-    df["Driver"] = df["DriverNumber"].map(num_to_code).fillna(df["DriverNumber"].astype(str))
-    df["Team"] = df["Driver"].map(teams).fillna("")
-
+    df = _add_driver_columns(df, num_to_code, teams)
     rename_map = {
         "lap_number": "LapNumber",
         "lap_duration": "LapTime",
@@ -273,8 +298,8 @@ def _build_laps_df(raw_laps, num_to_code, teams):
         "is_pit_out_lap": "IsPitOutLap",
         "date_start": "DateStart",
     }
-    for src, dst in rename_map.items():
-        df[dst] = df[src] if src in df.columns else pd.NA
+    for old_name, new_name in rename_map.items():
+        df[new_name] = df[old_name] if old_name in df.columns else pd.NA
 
     numeric_cols = [
         "LapNumber", "LapTime", "Sector1Time", "Sector2Time",
@@ -303,14 +328,18 @@ def _build_weather_df(raw_weather):
         df["Date"] = pd.NaT
         df["TimeMin"] = pd.NA
 
-    for src, dst in (
-        ("track_temperature", "TrackTemp"),
-        ("air_temperature", "AirTemp"),
-        ("humidity", "Humidity"),
-        ("wind_speed", "WindSpeed"),
-        ("rainfall", "Rainfall"),
-    ):
-        df[dst] = pd.to_numeric(df[src], errors="coerce") if src in df.columns else pd.NA
+    weather_cols = {
+        "track_temperature": "TrackTemp",
+        "air_temperature": "AirTemp",
+        "humidity": "Humidity",
+        "wind_speed": "WindSpeed",
+        "rainfall": "Rainfall",
+    }
+    for old_name, new_name in weather_cols.items():
+        if old_name in df.columns:
+            df[new_name] = pd.to_numeric(df[old_name], errors="coerce")
+        else:
+            df[new_name] = pd.NA
 
     if (df["TrackTemp"].dropna() > 0).any():
         df.loc[df["TrackTemp"] <= 0, "TrackTemp"] = pd.NA
@@ -318,19 +347,26 @@ def _build_weather_df(raw_weather):
     return df[["Date", "TimeMin", "TrackTemp", "AirTemp", "Humidity", "WindSpeed", "Rainfall"]].copy()
 
 
+def _remember_session(cache_key, session_data):
+    if len(_session_cache) >= SESSION_CACHE_MAX_SIZE:
+        oldest_key = list(_session_cache.keys())[0]
+        del _session_cache[oldest_key]
+    _session_cache[cache_key] = session_data
+
+
 def load_session(year, gp, session_type):
-    year_int = int(year)
+    year = int(year)
     gp_name = str(gp).strip()
-    text = str(session_type).strip()
-    session_code = SESSION_NAME_TO_CODE.get(text, text.upper())
-    cache_key = (year_int, gp_name, session_code)
+    session_type = str(session_type).strip()
+    session_code = SESSION_NAME_TO_CODE.get(session_type, session_type.upper())
+    cache_key = (year, gp_name, session_code)
 
     if cache_key in _session_cache:
         session_data = _session_cache.pop(cache_key)
         _session_cache[cache_key] = session_data
         return session_data
 
-    meeting, session_meta = find_session_info(year_int, gp_name, session_code)
+    meeting, session_meta = find_session_info(year, gp_name, session_code)
     session_key = int(session_meta["session_key"])
     session_name = str(session_meta.get("session_name") or SESSION_CODE_TO_NAME.get(session_code, session_code))
 
@@ -343,11 +379,11 @@ def load_session(year, gp, session_type):
     weather_df = _build_weather_df(raw_weather)
 
     if laps_df.empty and weather_df.empty:
-        raise RuntimeError(f"No timing or weather data is available yet for {gp_name} - {session_name} ({year_int}).")
+        raise RuntimeError(f"No timing or weather data is available yet for {gp_name} - {session_name} ({year}).")
 
     session_data = SessionData(
         session_key=session_key,
-        year=year_int,
+        year=year,
         gp_name=gp_name,
         session_code=session_code,
         session_name=session_name,
@@ -361,22 +397,117 @@ def load_session(year, gp, session_type):
         weather_data=weather_df,
     )
 
-    if len(_session_cache) >= SESSION_CACHE_MAX_SIZE:
-        oldest_key = list(_session_cache.keys())[0]
-        del _session_cache[oldest_key]
-    _session_cache[cache_key] = session_data
-
+    _remember_session(cache_key, session_data)
     return session_data
 
 
+def load_session_results(session):
+    if session.session_results is not None:
+        return session.session_results
+
+    try:
+        raw_results = _fetch_openf1(
+            "session_result",
+            {"session_key": session.session_key},
+            f"session_result_{session.session_key}.json",
+        )
+    except RuntimeError:
+        session.session_results = []
+        return session.session_results
+
+    results = []
+    for item in raw_results:
+        num = item.get("driver_number")
+        pos = item.get("position")
+        if num is None or pos is None:
+            continue
+
+        driver_code = session.driver_num_to_code.get(int(num), str(num))
+        results.append({"driver": driver_code, "position": int(pos)})
+
+    results.sort(key=lambda r: (r["position"], r["driver"]))
+    session.session_results = results
+    return session.session_results
+
+
+def _format_utc_iso(timestamp):
+    return timestamp.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def build_time_query(session_key, start_dt, end_dt, pad_seconds, driver_number):
+    fetch_start = start_dt - pd.Timedelta(seconds=pad_seconds)
+    fetch_end = end_dt + pd.Timedelta(seconds=pad_seconds)
+    parts = [f"session_key={session_key}"]
+    parts.append(f"driver_number={driver_number}")
+    parts.append(f"date>={_format_utc_iso(fetch_start)}")
+    parts.append(f"date<={_format_utc_iso(fetch_end)}")
+    return "&".join(parts)
+
+
+def _clean_xy_rows(df):
+    if "date" not in df.columns:
+        return pd.DataFrame()
+
+    df["Date"] = pd.to_datetime(df["date"], errors="coerce", utc=True, format="ISO8601")
+    df["X"] = pd.to_numeric(df["x"], errors="coerce") if "x" in df.columns else pd.NA
+    df["Y"] = pd.to_numeric(df["y"], errors="coerce") if "y" in df.columns else pd.NA
+
+    df = df.dropna(subset=["Date", "X", "Y"]).sort_values("Date").reset_index(drop=True)
+    valid_points = (df["X"] != 0) | (df["Y"] != 0)
+    if valid_points.any():
+        df = df[valid_points].reset_index(drop=True)
+    return df
+
+
+def load_lap_car_data(session, driver_number, start_dt, end_dt, lap_num):
+    query_str = build_time_query(session.session_key, start_dt, end_dt, 1.5, driver_number)
+    cache_name = f"car_data_{session.session_key}_{driver_number}_lap{lap_num}.json"
+    raw_rows = _fetch_openf1("car_data", query_str, cache_name)
+    if not raw_rows:
+        return pd.DataFrame()
+
+    df = pd.DataFrame(raw_rows)
+    if "date" not in df.columns:
+        return pd.DataFrame()
+
+    df["Date"] = pd.to_datetime(df["date"], errors="coerce", utc=True, format="ISO8601")
+    car_cols = {
+        "speed": "Speed",
+        "throttle": "Throttle",
+        "brake": "Brake",
+        "n_gear": "Gear",
+    }
+    for old_name, new_name in car_cols.items():
+        if old_name in df.columns:
+            df[new_name] = pd.to_numeric(df[old_name], errors="coerce")
+        else:
+            df[new_name] = 0.0
+
+    df = df.dropna(subset=["Date", "Speed"]).sort_values("Date").reset_index(drop=True)
+    return df[["Date", "Speed", "Throttle", "Brake", "Gear"]].copy()
+
+
+def load_lap_location(session, driver_number, start_dt, end_dt, lap_num):
+    query_str = build_time_query(session.session_key, start_dt, end_dt, 1.5, driver_number)
+    cache_name = f"location_{session.session_key}_{driver_number}_lap{lap_num}.json"
+    raw_rows = _fetch_openf1("location", query_str, cache_name)
+    if not raw_rows:
+        return pd.DataFrame()
+
+    df = _clean_xy_rows(pd.DataFrame(raw_rows))
+    if df.empty:
+        return pd.DataFrame()
+    return df[["Date", "X", "Y"]].copy()
+
+
 def get_session_summary(session):
-    date_ts = parse_utc_timestamp(session.date_start)
+    session_date = parse_utc_timestamp(session.date_start)
     laps = session.laps
 
     total_laps = 0
     if not laps.empty and "LapNumber" in laps.columns:
-        max_lap = laps["LapNumber"].max()
-        total_laps = int(max_lap) if pd.notna(max_lap) else 0
+        last_lap = laps["LapNumber"].max()
+        total_laps = int(last_lap) if pd.notna(last_lap) else 0
 
     num_drivers = len(session.driver_num_to_code)
     if num_drivers == 0 and not laps.empty and "Driver" in laps.columns:
@@ -388,7 +519,7 @@ def get_session_summary(session):
         "location": session.location,
         "year": session.year,
         "session_name": session.session_name,
-        "date": date_ts.strftime("%Y-%m-%d") if date_ts is not None else "",
+        "date": session_date.strftime("%Y-%m-%d") if session_date is not None else "",
         "num_drivers": num_drivers,
         "total_laps": total_laps,
     }

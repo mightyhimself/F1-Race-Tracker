@@ -332,12 +332,12 @@ body {
   pointer-events: none;
 }
 
+/* CARDS & CHARTS */
 .f1-card {
   background-color: var(--f1-bg-card);
   border: 1px solid var(--f1-border) !important;
 }
 
-/* CARDS and CHARTS */
 .kpi-card {
   background: linear-gradient(180deg, #1a1a28 0%, #141420 100%);
   border: 1px solid var(--f1-border-strong);
@@ -370,6 +370,82 @@ body {
   border-radius: 2px;
   display: inline-block;
   flex-shrink: 0;
+}
+
+.chart-guide {
+  background-color: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--f1-border);
+  border-left: 3px solid var(--f1-red);
+  color: #c8c8dc;
+}
+
+/* DASH FRAME */
+.h2h-iframe {
+  width: 100%;
+  height: 1180px;
+  border: 0;
+  background: transparent;
+  display: block;
+}
+
+.dash-embed-body {
+  background: transparent !important;
+  background-image: none !important;
+  min-height: auto;
+  overflow-x: hidden;
+  padding: 0.1rem 0.15rem 1.5rem;
+}
+
+/* DASH DROPDOWNS */
+.f1-dash-dropdown {
+  --Dash-Fill-Inverse-Strong: #0f0f18;
+  --Dash-Fill-Interactive-Weak: rgba(225, 6, 0, 0.16);
+  --Dash-Fill-Interactive-Strong: #e10600;
+  --Dash-Stroke-Strong: rgba(255, 255, 255, 0.18);
+  --Dash-Text-Strong: #f3f3f7;
+  --Dash-Text-Weak: #a0a0b2;
+  --Dash-Shading-Weak: rgba(0, 0, 0, 0.35);
+  --Dash-Shading-Strong: rgba(0, 0, 0, 0.65);
+  font-family: var(--f1-font-display);
+  font-size: 0.9rem;
+}
+
+.f1-dash-dropdown .dash-dropdown,
+.f1-dash-dropdown .dash-dropdown-trigger {
+  background-color: #0f0f18 !important;
+  border-color: var(--f1-border-strong) !important;
+  color: var(--f1-text) !important;
+  border-radius: 0.45rem !important;
+}
+
+.f1-dash-dropdown .dash-dropdown-content {
+  background-color: #161622 !important;
+  border: 1px solid var(--f1-border-strong) !important;
+  color: var(--f1-text) !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55) !important;
+}
+
+.f1-dash-dropdown .dash-dropdown-search-container,
+.f1-dash-dropdown .dash-dropdown-search {
+  background-color: #0e0e16 !important;
+  color: var(--f1-text) !important;
+  border-color: var(--f1-border) !important;
+}
+
+.f1-dash-dropdown .dash-dropdown-option {
+  color: var(--f1-text) !important;
+  background-color: transparent !important;
+}
+
+.f1-dash-dropdown .dash-dropdown-option:hover,
+.f1-dash-dropdown .dash-dropdown-option[data-highlighted="true"] {
+  background-color: rgba(225, 6, 0, 0.22) !important;
+  color: #ffffff !important;
+}
+
+.f1-dash-dropdown .dash-dropdown-option[aria-selected="true"] {
+  background-color: rgba(225, 6, 0, 0.35) !important;
+  color: #ffffff !important;
 }
 
 /* LOADING OVERLAY */
