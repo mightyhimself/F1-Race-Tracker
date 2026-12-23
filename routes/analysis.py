@@ -11,7 +11,7 @@ from charts.strategy_charts import (
     build_tyre_strategy_chart,
 )
 from charts.weekend_charts import build_top_speeds_chart
-from config import MAX_SEASON, MIN_SEASON
+from config import MAX_SEASON, MIN_SEASON, RACE_MAP_SESSIONS
 from data.loader import get_session_summary, get_sessions_for_event, load_session
 from data.strategy import (
     get_position_changes,
@@ -42,15 +42,15 @@ PLOTLY_JS_CDN = f"https://cdn.plot.ly/plotly-{get_plotlyjs_version()}.min.js"
 
 
 def _extract_session_params():
-    year_str = request.args.get("year", "").strip()
+    year = request.args.get("year", "").strip()
     gp = request.args.get("gp", "").strip()
     session_code = request.args.get("session", "").strip()
 
-    if not year_str or not gp or not session_code:
+    if not year or not gp or not session_code:
         return None
 
     try:
-        year = int(year_str)
+        year = int(year)
     except ValueError:
         return None
 
@@ -75,10 +75,43 @@ def _missing_session_redirect():
     return redirect(url_for("main.index"))
 
 
+def _render_dash_page(params, template, active_tab, dash_path):
+    try:
+        session = load_session(params["year"], params["gp"], params["session"])
+        summary = get_session_summary(session)
+    except Exception as error:
+        flash(f"Could not load session data: {error}", "danger")
+        return redirect(url_for("main.index"))
+
+    query = urlencode({"year": params["year"], "gp": params["gp"], "session": params["session"]})
+
+    return render_template(
+        template,
+        selected=params,
+        active_tab=active_tab,
+        summary=summary,
+        dash_url=f"{dash_path}?{query}",
+    )
+
+
 @analysis_bp.route("/race-map")
 def race_map():
-    flash("2D Race Map is not implemented yet.", "info")
-    return redirect("/")
+    params = _extract_session_params()
+    if params is None:
+        return _missing_session_redirect()
+
+    if params["session"].upper() not in RACE_MAP_SESSIONS:
+        flash("2D Race Map is only available for Race and Sprint sessions.", "warning")
+        return redirect(
+            url_for(
+                "analysis.head_to_head",
+                year=params["year"],
+                gp=params["gp"],
+                session=params["session"],
+            )
+        )
+
+    return _render_dash_page(params, "race_map.html", "race_map", "/dash/race-map/")
 
 
 @analysis_bp.route("/head-to-head")
@@ -87,23 +120,7 @@ def head_to_head():
     if params is None:
         return _missing_session_redirect()
 
-    try:
-        f1_session = load_session(params["year"], params["gp"], params["session"])
-        summary = get_session_summary(f1_session)
-    except Exception as exc:
-        flash(f"Could not load session data: {exc}", "danger")
-        return redirect(url_for("main.index"))
-
-    query = urlencode({"year": params["year"], "gp": params["gp"], "session": params["session"]})
-    dash_url = f"/dash/h2h/?{query}"
-
-    return render_template(
-        "head_to_head.html",
-        selected=params,
-        active_tab="head_to_head",
-        summary=summary,
-        dash_url=dash_url,
-    )
+    return _render_dash_page(params, "head_to_head.html", "head_to_head", "/dash/h2h/")
 
 
 @analysis_bp.route("/strategy")

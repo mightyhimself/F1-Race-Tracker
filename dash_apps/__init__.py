@@ -75,5 +75,7 @@ def make_kpi_card(
 
 def register_dash_apps(flask_app):
     from dash_apps.h2h_app import register_h2h_app
+    from dash_apps.race_map_app import register_race_map_app
 
     register_h2h_app(flask_app)
+    register_race_map_app(flask_app)

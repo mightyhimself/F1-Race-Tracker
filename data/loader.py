@@ -43,6 +43,7 @@ class SessionData:
     laps: pd.DataFrame
     weather_data: pd.DataFrame
     session_results: list = None
+    positions: pd.DataFrame = None
 
 
 def init_cache():
@@ -240,6 +241,10 @@ def find_session_info(year, gp_name, session_code):
     raise ValueError(f"Session '{session_code}' was not found for {gp_name} ({year}).")
 
 
+def _parse_dates(dates):
+    return pd.to_datetime(dates, errors="coerce", utc=True, format="ISO8601")
+
+
 def _normalize_color(raw_hex):
     if not raw_hex:
         return "#FFFFFF"
@@ -318,7 +323,7 @@ def _build_weather_df(raw_weather):
 
     df = pd.DataFrame(raw_weather)
     if "date" in df.columns:
-        df["Date"] = pd.to_datetime(df["date"], errors="coerce", utc=True, format="ISO8601")
+        df["Date"] = _parse_dates(df["date"])
         df = df.dropna(subset=["Date"]).sort_values("Date").reset_index(drop=True)
         if df.empty:
             return pd.DataFrame()
@@ -345,6 +350,23 @@ def _build_weather_df(raw_weather):
         df.loc[df["TrackTemp"] <= 0, "TrackTemp"] = pd.NA
 
     return df[["Date", "TimeMin", "TrackTemp", "AirTemp", "Humidity", "WindSpeed", "Rainfall"]].copy()
+
+
+def _build_positions_df(raw_positions, num_to_code, teams):
+    df = pd.DataFrame(raw_positions)
+    for column in ("driver_number", "position", "date"):
+        if column not in df.columns:
+            return pd.DataFrame()
+
+    df = _add_driver_columns(df, num_to_code, teams)
+    df["Position"] = pd.to_numeric(df["position"], errors="coerce")
+    df["Date"] = _parse_dates(df["date"])
+
+    df = df.dropna(subset=["Position", "Date"]).copy()
+    df["Position"] = df["Position"].astype(int)
+
+    keep_cols = ["Date", "Driver", "DriverNumber", "Team", "Position"]
+    return df[keep_cols].sort_values("Date").reset_index(drop=True)
 
 
 def _remember_session(cache_key, session_data):
@@ -401,6 +423,19 @@ def load_session(year, gp, session_type):
     return session_data
 
 
+def load_session_positions(session):
+    if session.positions is None:
+        raw_positions = _fetch_openf1(
+            "position",
+            {"session_key": session.session_key},
+            f"position_{session.session_key}.json",
+        )
+        session.positions = _build_positions_df(
+            raw_positions, session.driver_num_to_code, session.driver_teams
+        )
+    return session.positions
+
+
 def load_session_results(session):
     if session.session_results is not None:
         return session.session_results
@@ -417,15 +452,15 @@ def load_session_results(session):
 
     results = []
     for item in raw_results:
-        num = item.get("driver_number")
-        pos = item.get("position")
-        if num is None or pos is None:
+        driver_number = item.get("driver_number")
+        position = item.get("position")
+        if driver_number is None or position is None:
             continue
 
-        driver_code = session.driver_num_to_code.get(int(num), str(num))
-        results.append({"driver": driver_code, "position": int(pos)})
+        driver_code = session.driver_num_to_code.get(int(driver_number), str(driver_number))
+        results.append({"driver": driver_code, "position": int(position)})
 
-    results.sort(key=lambda r: (r["position"], r["driver"]))
+    results.sort(key=lambda result: (result["position"], result["driver"]))
     session.session_results = results
     return session.session_results
 
@@ -434,11 +469,12 @@ def _format_utc_iso(timestamp):
     return timestamp.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-def build_time_query(session_key, start_dt, end_dt, pad_seconds, driver_number):
+def build_time_query(session_key, start_dt, end_dt, pad_seconds, driver_number=None):
     fetch_start = start_dt - pd.Timedelta(seconds=pad_seconds)
     fetch_end = end_dt + pd.Timedelta(seconds=pad_seconds)
     parts = [f"session_key={session_key}"]
-    parts.append(f"driver_number={driver_number}")
+    if driver_number is not None:
+        parts.append(f"driver_number={driver_number}")
     parts.append(f"date>={_format_utc_iso(fetch_start)}")
     parts.append(f"date<={_format_utc_iso(fetch_end)}")
     return "&".join(parts)
@@ -448,7 +484,7 @@ def _clean_xy_rows(df):
     if "date" not in df.columns:
         return pd.DataFrame()
 
-    df["Date"] = pd.to_datetime(df["date"], errors="coerce", utc=True, format="ISO8601")
+    df["Date"] = _parse_dates(df["date"])
     df["X"] = pd.to_numeric(df["x"], errors="coerce") if "x" in df.columns else pd.NA
     df["Y"] = pd.to_numeric(df["y"], errors="coerce") if "y" in df.columns else pd.NA
 
@@ -470,7 +506,7 @@ def load_lap_car_data(session, driver_number, start_dt, end_dt, lap_num):
     if "date" not in df.columns:
         return pd.DataFrame()
 
-    df["Date"] = pd.to_datetime(df["date"], errors="coerce", utc=True, format="ISO8601")
+    df["Date"] = _parse_dates(df["date"])
     car_cols = {
         "speed": "Speed",
         "throttle": "Throttle",
@@ -498,6 +534,24 @@ def load_lap_location(session, driver_number, start_dt, end_dt, lap_num):
     if df.empty:
         return pd.DataFrame()
     return df[["Date", "X", "Y"]].copy()
+
+
+def load_race_lap_location(session, lap_num, start_dt, end_dt):
+    query_str = build_time_query(session.session_key, start_dt, end_dt, 1.0)
+    cache_name = f"race_loc_{session.session_key}_lap{lap_num}.json"
+    raw_rows = _fetch_openf1("location", query_str, cache_name)
+    if not raw_rows:
+        return pd.DataFrame()
+
+    df = pd.DataFrame(raw_rows)
+    if "driver_number" not in df.columns:
+        return pd.DataFrame()
+
+    df = _add_driver_columns(df, session.driver_num_to_code, session.driver_teams)
+    df = _clean_xy_rows(df)
+    if df.empty:
+        return pd.DataFrame()
+    return df[["Date", "Driver", "DriverNumber", "X", "Y"]].copy()
 
 
 def get_session_summary(session):

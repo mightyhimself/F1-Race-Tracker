@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+
+{% block title %}2D Race Map — {{ summary.event_name }} {{ summary.year }}{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+  <div class="d-flex flex-wrap align-items-end justify-content-between gap-2">
+    <div>
+      <div class="font-mono small text-uppercase text-f1-red fw-semibold mb-1">
+        {{ summary.year }} · {{ summary.session_name }}
+      </div>
+      <h1 class="h2 fw-bold mb-1">2D Race Map</h1>
+      <p class="text-muted mb-0">
+        {{ summary.event_name }}{% if summary.location %} · {{ summary.location }}{% endif %}{% if summary.country %}, {{ summary.country }}{% endif %}
+        {% if summary.date %} · <span class="font-mono">{{ summary.date }}</span>{% endif %}
+      </p>
+    </div>
+    <div class="d-flex flex-wrap gap-2 font-mono small">
+      <span class="badge text-bg-dark border border-secondary px-2 py-2">{{ summary.num_drivers }} Drivers</span>
+      <span class="badge text-bg-dark border border-secondary px-2 py-2">{{ summary.total_laps }} Laps</span>
+    </div>
+  </div>
+</div>
+
+<iframe
+  class="race-map-iframe"
+  src="{{ dash_url }}"
+  title="2D Race Map"
+></iframe>
+{% endblock %}
