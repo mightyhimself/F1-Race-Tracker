@@ -523,3 +523,19 @@ def get_session_summary(session):
         "num_drivers": num_drivers,
         "total_laps": total_laps,
     }
+
+
+def fetch_stints(session_key):
+    return pd.DataFrame(_fetch_openf1("stints", {"session_key": session_key}, f"stints_{session_key}.json"))
+
+
+def fetch_positions(session_key):
+    return pd.DataFrame(_fetch_openf1("position", {"session_key": session_key}, f"position_{session_key}.json"))
+
+
+def fetch_race_control(session_key):
+    return pd.DataFrame(_fetch_openf1("race_control", {"session_key": session_key}, f"race_control_{session_key}.json"))
+
+
+def fetch_session_result(session_key):
+    return _fetch_openf1("session_result", {"session_key": session_key}, f"session_result_{session_key}.json")
