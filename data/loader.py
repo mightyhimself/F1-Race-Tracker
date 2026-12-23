@@ -37,9 +37,11 @@ class SessionData:
     country: str
     location: str
     date_start: str
+    driver_colors: dict
     driver_teams: dict
     driver_num_to_code: dict
     laps: pd.DataFrame
+    weather_data: pd.DataFrame
     session_results: list = None
 
 
@@ -238,6 +240,13 @@ def find_session_info(year, gp_name, session_code):
     raise ValueError(f"Session '{session_code}' was not found for {gp_name} ({year}).")
 
 
+def _normalize_color(raw_hex):
+    if not raw_hex:
+        return "#FFFFFF"
+    cleaned = str(raw_hex).strip().lstrip("#")
+    return f"#{cleaned.upper()}" if len(cleaned) == 6 else "#FFFFFF"
+
+
 def _add_driver_columns(df, num_to_code, teams):
     df["DriverNumber"] = pd.to_numeric(df["driver_number"], errors="coerce")
     df = df.dropna(subset=["DriverNumber"]).copy()
@@ -249,21 +258,23 @@ def _add_driver_columns(df, num_to_code, teams):
 
 def _build_drivers_info(raw_drivers):
     if not raw_drivers:
-        return {}, {}
+        return {}, {}, {}
 
+    colors = {}
     teams = {}
     num_to_code = {}
 
     for driver in raw_drivers:
         num = driver.get("driver_number")
         code = driver.get("name_acronym")
-        if num is None or code is None:
+        if num is None or not code:
             continue
         code_str = str(code).strip().upper()
         num_to_code[int(num)] = code_str
         teams[code_str] = str(driver.get("team_name") or "").strip()
+        colors[code_str] = _normalize_color(driver.get("team_colour"))
 
-    return teams, num_to_code
+    return colors, teams, num_to_code
 
 
 def _build_laps_df(raw_laps, num_to_code, teams):
@@ -278,16 +289,62 @@ def _build_laps_df(raw_laps, num_to_code, teams):
     rename_map = {
         "lap_number": "LapNumber",
         "lap_duration": "LapTime",
+        "duration_sector_1": "Sector1Time",
+        "duration_sector_2": "Sector2Time",
+        "duration_sector_3": "Sector3Time",
+        "st_speed": "SpeedST",
+        "i1_speed": "SpeedI1",
+        "i2_speed": "SpeedI2",
+        "is_pit_out_lap": "IsPitOutLap",
         "date_start": "DateStart",
     }
     for old_name, new_name in rename_map.items():
         df[new_name] = df[old_name] if old_name in df.columns else pd.NA
 
-    for col in ("LapNumber", "LapTime"):
+    numeric_cols = [
+        "LapNumber", "LapTime", "Sector1Time", "Sector2Time",
+        "Sector3Time", "SpeedST", "SpeedI1", "SpeedI2",
+    ]
+    for col in numeric_cols:
         df[col] = pd.to_numeric(df[col], errors="coerce")
 
-    keep_cols = ["Driver", "DriverNumber", "Team", "LapNumber", "LapTime", "DateStart"]
+    keep_cols = ["Driver", "DriverNumber", "Team"] + list(rename_map.values())
     return df[keep_cols].copy()
+
+
+def _build_weather_df(raw_weather):
+    if not raw_weather:
+        return pd.DataFrame()
+
+    df = pd.DataFrame(raw_weather)
+    if "date" in df.columns:
+        df["Date"] = pd.to_datetime(df["date"], errors="coerce", utc=True, format="ISO8601")
+        df = df.dropna(subset=["Date"]).sort_values("Date").reset_index(drop=True)
+        if df.empty:
+            return pd.DataFrame()
+        start_time = df["Date"].iloc[0]
+        df["TimeMin"] = (df["Date"] - start_time).dt.total_seconds() / 60.0
+    else:
+        df["Date"] = pd.NaT
+        df["TimeMin"] = pd.NA
+
+    weather_cols = {
+        "track_temperature": "TrackTemp",
+        "air_temperature": "AirTemp",
+        "humidity": "Humidity",
+        "wind_speed": "WindSpeed",
+        "rainfall": "Rainfall",
+    }
+    for old_name, new_name in weather_cols.items():
+        if old_name in df.columns:
+            df[new_name] = pd.to_numeric(df[old_name], errors="coerce")
+        else:
+            df[new_name] = pd.NA
+
+    if (df["TrackTemp"].dropna() > 0).any():
+        df.loc[df["TrackTemp"] <= 0, "TrackTemp"] = pd.NA
+
+    return df[["Date", "TimeMin", "TrackTemp", "AirTemp", "Humidity", "WindSpeed", "Rainfall"]].copy()
 
 
 def _remember_session(cache_key, session_data):
@@ -305,7 +362,9 @@ def load_session(year, gp, session_type):
     cache_key = (year, gp_name, session_code)
 
     if cache_key in _session_cache:
-        return _session_cache[cache_key]
+        session_data = _session_cache.pop(cache_key)
+        _session_cache[cache_key] = session_data
+        return session_data
 
     meeting, session_meta = find_session_info(year, gp_name, session_code)
     session_key = int(session_meta["session_key"])
@@ -313,12 +372,14 @@ def load_session(year, gp, session_type):
 
     raw_drivers = _fetch_openf1("drivers", {"session_key": session_key}, f"drivers_{session_key}.json")
     raw_laps = _fetch_openf1("laps", {"session_key": session_key}, f"laps_{session_key}.json")
+    raw_weather = _fetch_openf1("weather", {"session_key": session_key}, f"weather_{session_key}.json")
 
-    driver_teams, num_to_code = _build_drivers_info(raw_drivers)
+    driver_colors, driver_teams, num_to_code = _build_drivers_info(raw_drivers)
     laps_df = _build_laps_df(raw_laps, num_to_code, driver_teams)
+    weather_df = _build_weather_df(raw_weather)
 
-    if laps_df.empty:
-        raise RuntimeError(f"No timing data is available yet for {gp_name} - {session_name} ({year}).")
+    if laps_df.empty and weather_df.empty:
+        raise RuntimeError(f"No timing or weather data is available yet for {gp_name} - {session_name} ({year}).")
 
     session_data = SessionData(
         session_key=session_key,
@@ -329,9 +390,11 @@ def load_session(year, gp, session_type):
         country=str(meeting.get("country_name", "")),
         location=str(meeting.get("location", "")),
         date_start=str(session_meta.get("date_start", "")),
+        driver_colors=driver_colors,
         driver_teams=driver_teams,
         driver_num_to_code=num_to_code,
         laps=laps_df,
+        weather_data=weather_df,
     )
 
     _remember_session(cache_key, session_data)
@@ -439,13 +502,16 @@ def load_lap_location(session, driver_number, start_dt, end_dt, lap_num):
 
 def get_session_summary(session):
     session_date = parse_utc_timestamp(session.date_start)
+    laps = session.laps
 
-    last_lap = session.laps["LapNumber"].max()
-    total_laps = int(last_lap) if pd.notna(last_lap) else 0
+    total_laps = 0
+    if not laps.empty and "LapNumber" in laps.columns:
+        last_lap = laps["LapNumber"].max()
+        total_laps = int(last_lap) if pd.notna(last_lap) else 0
 
     num_drivers = len(session.driver_num_to_code)
-    if num_drivers == 0:
-        num_drivers = int(session.laps["Driver"].nunique())
+    if num_drivers == 0 and not laps.empty and "Driver" in laps.columns:
+        num_drivers = int(laps["Driver"].nunique())
 
     return {
         "event_name": session.gp_name,

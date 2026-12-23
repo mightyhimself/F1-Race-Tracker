@@ -1,11 +1,21 @@
 from urllib.parse import urlencode
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
+from plotly.offline import get_plotlyjs_version
 
+from charts.weekend_charts import build_top_speeds_chart
 from config import MAX_SEASON, MIN_SEASON
 from data.loader import get_session_summary, get_sessions_for_event, load_session
+from data.weekend_stats import (
+    get_theoretical_best_laps,
+    get_top_speed_leader,
+    get_top_speeds,
+    get_weather_summary,
+)
 
 analysis_bp = Blueprint("analysis", __name__)
+
+PLOTLY_JS_CDN = f"https://cdn.plot.ly/plotly-{get_plotlyjs_version()}.min.js"
 
 
 def _extract_session_params():
@@ -79,7 +89,65 @@ def strategy():
     return redirect("/")
 
 
+def show_error(selected, message):
+    return render_template(
+        "weekend_stats.html",
+        active_tab="weekend",
+        selected=selected,
+        error=message,
+    )
+
+
 @analysis_bp.route("/weekend")
 def weekend_stats():
-    flash("Weekend Statistics is not implemented yet.", "info")
-    return redirect("/")
+    year_raw = request.args.get("year", "").strip()
+    gp = request.args.get("gp", "").strip()
+    session_code = request.args.get("session", "").strip()
+
+    if not (year_raw and gp and session_code):
+        flash("Please select a season, Grand Prix, and session first.", "warning")
+        return redirect("/")
+
+    try:
+        year_int = int(year_raw)
+    except ValueError:
+        selected = {"year": year_raw, "gp": gp, "session": session_code, "weekend_sessions": []}
+        return show_error(selected, f"Invalid season '{year_raw}'. Please choose a valid year.")
+
+    try:
+        weekend_sessions = get_sessions_for_event(year_int, gp) or []
+    except (ValueError, RuntimeError):
+        weekend_sessions = []
+
+    selected = {
+        "year": str(year_int),
+        "gp": gp,
+        "session": session_code,
+        "weekend_sessions": weekend_sessions,
+    }
+
+    try:
+        session_data = load_session(year_int, gp, session_code)
+    except (ValueError, RuntimeError) as exc:
+        return show_error(selected, str(exc))
+
+    selected["session"] = session_data.session_code
+    summary = get_session_summary(session_data)
+    lap_stats = get_theoretical_best_laps(session_data)
+    top_speeds = get_top_speeds(session_data)
+    top_speed_leader = get_top_speed_leader(top_speeds)
+    weather = get_weather_summary(session_data)
+    top_speeds_chart = build_top_speeds_chart(top_speeds)
+
+    return render_template(
+        "weekend_stats.html",
+        active_tab="weekend",
+        selected=selected,
+        summary=summary,
+        lap_stats=lap_stats,
+        top_speeds_chart=top_speeds_chart,
+        top_speed_leader=top_speed_leader,
+        weather=weather,
+        plotly_js_cdn=PLOTLY_JS_CDN,
+        error=None,
+    )
