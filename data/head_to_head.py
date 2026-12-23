@@ -85,6 +85,9 @@ def build_valid_laps(rows):
 
 
 def get_drivers_and_laps(session):
+    if session.laps.empty:
+        return {"drivers": [], "by_code": {}}
+
     df = session.laps.dropna(subset=["Driver", "DriverNumber", "LapNumber"])
     by_code = {}
 
