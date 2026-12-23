@@ -19,3 +19,15 @@ SESSION_NAME_TO_CODE = {
     "Sprint Qualifying": "SQ",
     "Race": "R",
 }
+
+SESSION_CACHE_MAX_SIZE = 3
+
+BG_CARD = "#1E1E2C"
+TEXT_LIGHT = "#F1F1F4"
+TEXT_MUTED = "#A0A0B2"
+GRID_COLOR = "#2D2D3F"
+
+SESSION_CODE_TO_NAME = {code: name for name, code in SESSION_NAME_TO_CODE.items()}
+
+H2H_DRIVER1_COLOR = "#E10600"
+H2H_DRIVER2_COLOR = "#2563EB"
