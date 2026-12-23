@@ -5,6 +5,7 @@ from charts.weekend_charts import build_top_speeds_chart
 from data.loader import get_session_summary, get_sessions_for_event, load_session
 from data.weekend_stats import (
     get_theoretical_best_laps,
+    get_top_speed_leader,
     get_top_speeds,
     get_weather_summary,
 )
@@ -32,6 +33,15 @@ def strategy():
     return redirect("/")
 
 
+def show_error(selected, message):
+    return render_template(
+        "weekend_stats.html",
+        active_tab="weekend",
+        selected=selected,
+        error=message,
+    )
+
+
 @analysis_bp.route("/weekend")
 def weekend_stats():
     year_raw = request.args.get("year", "").strip()
@@ -46,12 +56,7 @@ def weekend_stats():
         year_int = int(year_raw)
     except ValueError:
         selected = {"year": year_raw, "gp": gp, "session": session_code, "weekend_sessions": []}
-        return render_template(
-            "weekend_stats.html",
-            active_tab="weekend",
-            selected=selected,
-            error=f"Invalid season '{year_raw}'. Please choose a valid year.",
-        )
+        return show_error(selected, f"Invalid season '{year_raw}'. Please choose a valid year.")
 
     try:
         weekend_sessions = get_sessions_for_event(year_int, gp) or []
@@ -68,27 +73,15 @@ def weekend_stats():
     try:
         session_data = load_session(year_int, gp, session_code)
     except (ValueError, RuntimeError) as exc:
-        return render_template(
-            "weekend_stats.html",
-            active_tab="weekend",
-            selected=selected,
-            error=str(exc),
-        )
+        return show_error(selected, str(exc))
 
     selected["session"] = session_data.session_code
     summary = get_session_summary(session_data)
     lap_stats = get_theoretical_best_laps(session_data)
-    top_speeds_df = get_top_speeds(session_data)
+    top_speeds = get_top_speeds(session_data)
+    top_speed_leader = get_top_speed_leader(top_speeds)
     weather = get_weather_summary(session_data)
-    top_speeds_chart = build_top_speeds_chart(top_speeds_df)
-
-    top_speed_leader = None
-    if not top_speeds_df.empty:
-        first = top_speeds_df.iloc[0]
-        top_speed_leader = {
-            "driver": first["Driver"],
-            "speed": int(round(float(first["SpeedST"]))),
-        }
+    top_speeds_chart = build_top_speeds_chart(top_speeds)
 
     return render_template(
         "weekend_stats.html",

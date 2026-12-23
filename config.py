@@ -20,7 +20,6 @@ SESSION_NAME_TO_CODE = {
     "Race": "R",
 }
 
-# Theme palette aligned with static/css/style.css
 BG_CARD = "#151520"
 GRID_COLOR = "#262636"
 TEXT_LIGHT = "#F3F3F7"

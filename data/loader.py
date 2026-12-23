@@ -163,7 +163,6 @@ def get_sessions_for_event(year, gp_name):
     return sessions
 
 
-
 _session_cache = {}
 SESSION_CACHE_MAX_SIZE = 3
 SESSION_CODE_TO_NAME = {code: name for name, code in SESSION_NAME_TO_CODE.items()}
@@ -208,18 +207,16 @@ def find_session_info(year, gp_name, session_code):
         raise ValueError(f"Grand Prix '{gp_name}' was not found in the {year} season.")
 
     year_int = int(year)
-    text = str(session_code).strip()
-    target_code = SESSION_NAME_TO_CODE.get(text, text.upper())
     all_sessions = _fetch_openf1("sessions", {"year": year_int}, f"sessions_{year_int}.json")
 
     for s in all_sessions:
         if s.get("meeting_key") != meeting.get("meeting_key"):
             continue
         s_name = str(s.get("session_name", "")).strip()
-        if SESSION_NAME_TO_CODE.get(s_name, s_name).upper() == target_code:
+        if SESSION_NAME_TO_CODE.get(s_name, s_name).upper() == session_code:
             return meeting, s
 
-    raise ValueError(f"Session '{target_code}' was not found for {gp_name} ({year}).")
+    raise ValueError(f"Session '{session_code}' was not found for {gp_name} ({year}).")
 
 
 def _normalize_color(raw_hex):
@@ -233,18 +230,19 @@ def _build_drivers_info(raw_drivers):
     if not raw_drivers:
         return {}, {}, {}
 
-    df = pd.DataFrame(raw_drivers)
-    colors, teams, num_to_code = {}, {}, {}
+    colors = {}
+    teams = {}
+    num_to_code = {}
 
-    for _, row in df.iterrows():
-        num, code = row.get("driver_number"), row.get("name_acronym")
-        if pd.isna(num) or pd.isna(code):
+    for d in raw_drivers:
+        num = d.get("driver_number")
+        code = d.get("name_acronym")
+        if num is None or not code:
             continue
         code_str = str(code).strip().upper()
         num_to_code[int(num)] = code_str
-        raw_team = row.get("team_name")
-        teams[code_str] = str(raw_team).strip() if pd.notna(raw_team) else ""
-        colors[code_str] = _normalize_color(row.get("team_colour"))
+        teams[code_str] = str(d.get("team_name") or "").strip()
+        colors[code_str] = _normalize_color(d.get("team_colour"))
 
     return colors, teams, num_to_code
 
@@ -297,11 +295,13 @@ def _build_weather_df(raw_weather):
     if "date" in df.columns:
         df["Date"] = pd.to_datetime(df["date"], errors="coerce", utc=True, format="ISO8601")
         df = df.dropna(subset=["Date"]).sort_values("Date").reset_index(drop=True)
+        if df.empty:
+            return pd.DataFrame()
         start_time = df["Date"].iloc[0]
         df["TimeMin"] = (df["Date"] - start_time).dt.total_seconds() / 60.0
     else:
         df["Date"] = pd.NaT
-        df["TimeMin"] = range(len(df))
+        df["TimeMin"] = pd.NA
 
     for src, dst in (
         ("track_temperature", "TrackTemp"),
@@ -312,7 +312,6 @@ def _build_weather_df(raw_weather):
     ):
         df[dst] = pd.to_numeric(df[src], errors="coerce") if src in df.columns else pd.NA
 
-    # Filter isolated sensor glitches where TrackTemp drops to 0.0 during a warm session
     if (df["TrackTemp"].dropna() > 0).any():
         df.loc[df["TrackTemp"] <= 0, "TrackTemp"] = pd.NA
 
