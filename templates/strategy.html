@@ -1,0 +1,335 @@
+{% extends "base.html" %}
+
+{% block title %}Race Strategy &amp; Pace — F1 Race Tracker{% endblock %}
+
+{% block head_extra %}
+{% if plotly_js_cdn %}
+<script src="{{ plotly_js_cdn }}" charset="utf-8"></script>
+{% endif %}
+<style>
+  .segment-toggle-btn {
+    font-family: var(--f1-font-mono);
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.32rem 0.72rem;
+    border: 1px solid var(--f1-border-strong);
+    background-color: rgba(255, 255, 255, 0.04);
+    color: #d4d4e4;
+    transition: all 0.15s ease;
+  }
+  .segment-toggle-btn:hover {
+    color: #ffffff;
+    border-color: rgba(225, 6, 0, 0.6);
+    background-color: rgba(225, 6, 0, 0.14);
+  }
+  .segment-toggle-btn.active {
+    background-color: var(--f1-red);
+    border-color: var(--f1-red);
+    color: #ffffff;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+{% if error %}
+  <div class="alert alert-danger f1-card" role="alert">
+    <strong>Unable to load session:</strong> {{ error }}
+    <div class="mt-3">
+      <a href="{{ url_for('main.index', year=selected.year, gp=selected.gp, session=selected.session) }}" class="btn btn-f1 btn-sm fw-bold">
+        Back to Session Selector
+      </a>
+    </div>
+  </div>
+{% else %}
+  <header class="mb-4">
+    <div class="d-flex flex-wrap align-items-end justify-content-between gap-2">
+      <div>
+        <div class="console-label text-f1-red mb-1">
+          {{ summary.year }} &middot; {{ summary.session_name }}
+        </div>
+        <h1 class="mb-1" style="font-weight: 900; letter-spacing: 0.02em;">
+          Race Strategy <span class="text-f1-red">&amp; Pace</span>
+        </h1>
+        <p class="text-muted mb-0">
+          {{ summary.event_name }}
+          {% if summary.date %}
+            &middot; <span class="font-mono">{{ summary.date }}</span>
+          {% endif %}
+        </p>
+      </div>
+      <div class="d-flex flex-wrap gap-2 font-mono small">
+        <span class="badge text-bg-dark border border-secondary px-2 py-2">{{ summary.num_drivers }} Drivers</span>
+        <span class="badge text-bg-dark border border-secondary px-2 py-2">{{ summary.total_laps }} Laps</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+      <div class="kpi-card rounded-3 p-3 h-100">
+        <div class="console-label mb-1">Most Used Compound</div>
+        {% if strategy_summary %}
+          <div class="d-flex align-items-center gap-2">
+            <span class="team-dot team-dot-lg" data-color="{{ strategy_summary.most_used_color }}"></span>
+            <span class="kpi-value font-mono">{{ strategy_summary.most_used_compound }}</span>
+          </div>
+          <div class="small text-muted mt-1 font-mono">{{ strategy_summary.total_stints }} total stints</div>
+        {% else %}
+          <div class="kpi-value text-muted">-</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-6 col-lg-3">
+      <div class="kpi-card rounded-3 p-3 h-100">
+        <div class="console-label mb-1">Longest Stint</div>
+        {% if strategy_summary %}
+          <div class="kpi-value font-mono">{{ strategy_summary.longest_stint.laps }} <span class="fs-6 text-muted fw-normal">laps</span></div>
+          <div class="small mt-1 d-flex align-items-center gap-2">
+            <span class="team-dot" data-color="{{ strategy_summary.longest_stint.color }}"></span>
+            <span class="fw-semibold font-mono">{{ strategy_summary.longest_stint.driver }}</span>
+            <span class="text-muted">&middot; {{ strategy_summary.longest_stint.compound.title() }}</span>
+          </div>
+        {% else %}
+          <div class="kpi-value text-muted">-</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-6 col-lg-3">
+      <div class="kpi-card rounded-3 p-3 h-100">
+        {% if is_qualifying %}
+          <div class="console-label mb-1">Biggest {{ quali_prefix }} Evolution</div>
+          {% if prog_summary and prog_summary.biggest_gain %}
+            <div class="kpi-value font-mono text-success">{{ prog_summary.biggest_gain.gain_str }}</div>
+            <div class="small mt-1 d-flex align-items-center gap-2">
+              <span class="team-dot" data-color="{{ prog_summary.biggest_gain.color }}"></span>
+              <span class="fw-semibold font-mono">{{ prog_summary.biggest_gain.driver }}</span>
+              <span class="text-muted font-mono">{{ prog_summary.biggest_gain.range_label }}</span>
+            </div>
+          {% else %}
+            <div class="kpi-value text-muted">-</div>
+          {% endif %}
+        {% else %}
+          <div class="console-label mb-1">Fastest Median Pace</div>
+          {% if pace_summary %}
+            <div class="kpi-value font-mono">{{ pace_summary.fastest_median_str }}</div>
+            <div class="small mt-1 d-flex align-items-center gap-2">
+              <span class="team-dot" data-color="{{ pace_summary.fastest_color }}"></span>
+              <span class="fw-semibold font-mono">{{ pace_summary.fastest_driver }}</span>
+              <span class="text-muted">&middot; {{ pace_summary.quick_lap_count }} laps</span>
+            </div>
+          {% else %}
+            <div class="kpi-value text-muted">-</div>
+          {% endif %}
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-6 col-lg-3">
+      <div class="kpi-card rounded-3 p-3 h-100">
+        {% if is_race %}
+          <div class="console-label mb-1">Biggest Mover</div>
+          {% if pos_summary and pos_summary.biggest_gainer %}
+            {% set mover = pos_summary.biggest_gainer %}
+            <div class="kpi-value font-mono {% if mover.gain > 0 %}text-success{% elif mover.gain < 0 %}text-danger{% endif %}">
+              {% if mover.gain > 0 %}+{% endif %}{{ mover.gain }} <span class="fs-6 text-muted fw-normal">places</span>
+            </div>
+            <div class="small mt-1 d-flex align-items-center gap-2">
+              <span class="team-dot" data-color="{{ mover.color }}"></span>
+              <span class="fw-semibold font-mono">{{ mover.driver }}</span>
+              <span class="text-muted font-mono">P{{ mover.start_pos }} &rarr; P{{ mover.end_pos }}</span>
+            </div>
+          {% else %}
+            <div class="kpi-value text-muted">-</div>
+          {% endif %}
+        {% else %}
+          <div class="console-label mb-1">Session Leader</div>
+          {% if pos_summary and pos_summary.leader %}
+            <div class="kpi-value font-mono">{{ pos_summary.leader.best_lap_str }}</div>
+            <div class="small mt-1 d-flex align-items-center gap-2">
+              <span class="team-dot" data-color="{{ pos_summary.leader.color }}"></span>
+              <span class="fw-semibold font-mono">P1 {{ pos_summary.leader.driver }}</span>
+            </div>
+          {% else %}
+            <div class="kpi-value text-muted">-</div>
+          {% endif %}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <section class="mb-4">
+    <div class="mb-2">
+      <div class="console-label">01 &middot; Tyre Strategy</div>
+      <h2 class="h4 fw-bold mb-1">Tyre Strategy Timeline</h2>
+      <p class="small text-muted mb-0">
+        {% if is_qualifying %}
+          Compounds and stint lengths ordered by final {{ quali_prefix }} classification, with dashed lines separating {{ quali_prefix }}3, {{ quali_prefix }}2, and {{ quali_prefix }}1 eliminations.
+        {% else %}
+          Compounds used and stint lengths for every driver, ordered from P1 down.
+        {% endif %}
+      </p>
+    </div>
+    <div class="f1-card rounded-3 p-3 p-md-4">
+      {% if strategy_html %}
+        {{ strategy_html|safe }}
+      {% else %}
+        <div class="text-muted">No tyre stint records are available for this session.</div>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="mb-4">
+    {% if is_qualifying %}
+      <div class="mb-2">
+        <div class="console-label">02 &middot; Progression</div>
+        <h2 class="h4 fw-bold mb-1">Qualifying Progression ({{ quali_prefix }}1 &rarr; {{ quali_prefix }}2 &rarr; {{ quali_prefix }}3)</h2>
+        <p class="small text-muted mb-0">
+          Compares each driver's best lap time across every segment they reached to show track evolution and time gained.
+        </p>
+      </div>
+      <div class="f1-card rounded-3 p-3 p-md-4">
+        <div class="chart-guide d-flex flex-wrap align-items-center gap-3 px-3 py-2 rounded-2 mb-3 small">
+          <span class="console-label text-f1-red me-1">How to read</span>
+          <span><strong class="text-light">Lower</strong> = faster lap</span>
+          <span class="text-muted">&middot;</span>
+          <span><strong class="text-light">Vertical line</strong> = improvement across segments</span>
+          <span class="text-muted">&middot;</span>
+          <span><strong class="text-light">Dashed dividers</strong> = {{ quali_prefix }}3 / {{ quali_prefix }}2 / {{ quali_prefix }}1 zones</span>
+        </div>
+        {% if quali_prog_html %}
+          {{ quali_prog_html|safe }}
+        {% else %}
+          <div class="text-muted">No segment lap times are available to display qualifying progression.</div>
+        {% endif %}
+      </div>
+    {% else %}
+      <div class="mb-2">
+        <div class="console-label">02 &middot; Pace Consistency</div>
+        <h2 class="h4 fw-bold mb-1">Race Pace Consistency</h2>
+        <p class="small text-muted mb-0">
+          Distribution of representative lap times
+          {% if pace_summary %}
+            (filtered within <span class="font-mono">{{ pace_summary.threshold_pct }}%</span> of fastest lap to exclude pit stops and Safety Cars).
+          {% else %}
+            with pit stops and slow outlier laps filtered out.
+          {% endif %}
+        </p>
+      </div>
+      <div class="f1-card rounded-3 p-3 p-md-4">
+        <div class="chart-guide d-flex flex-wrap align-items-center gap-3 px-3 py-2 rounded-2 mb-3 small">
+          <span class="console-label text-f1-red me-1">How to read</span>
+          <span><strong class="text-light">Lower</strong> = faster pace</span>
+          <span class="text-muted">&middot;</span>
+          <span><strong class="text-light">Shorter box</strong> = more consistent</span>
+          <span class="text-muted">&middot;</span>
+          <span><strong class="text-light">Center line</strong> = median lap</span>
+          <span class="text-muted">&middot;</span>
+          <span><strong class="text-light">Dots</strong> = outlier laps</span>
+        </div>
+        {% if pace_html %}
+          {{ pace_html|safe }}
+        {% else %}
+          <div class="text-muted">Not enough valid lap times are available to build a pace distribution chart.</div>
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+
+  <section id="position-changes" class="mb-2">
+    <div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-2">
+      <div>
+        {% if is_qualifying %}
+          <div class="console-label">03 &middot; Pace Deficit</div>
+          <h2 class="h4 fw-bold mb-1">Gap to Fastest (<span class="seg-label">{{ quali_prefix }}1</span>)</h2>
+          <p class="small text-muted mb-0">
+            Time gap from each driver's best <span class="seg-label font-mono text-light">{{ quali_prefix }}1</span> lap to the fastest driver in this segment, colored by team.
+          </p>
+        {% else %}
+          <div class="console-label">03 &middot; Position Changes</div>
+          <h2 class="h4 fw-bold mb-1">Position Changes</h2>
+          <p class="small text-muted mb-0">
+            {% if is_race %}
+              Lap-by-lap race order from start to finish (P1 at the top). Dashed lines mark the second car of each team.
+            {% else %}
+              Running session leaderboard ranked by each driver's best lap time up to that point (P1 at the top).
+            {% endif %}
+          </p>
+        {% endif %}
+      </div>
+
+      {% if is_qualifying %}
+        <div class="btn-group toggle-group" role="group">
+          <button type="button" class="btn btn-sm segment-toggle-btn active" data-target="quali-seg-1" data-label="{{ quali_prefix }}1">
+            {{ quali_prefix }}1 &middot; All ({{ q1_size }})
+          </button>
+          <button type="button" class="btn btn-sm segment-toggle-btn" data-target="quali-seg-2" data-label="{{ quali_prefix }}2">
+            {{ quali_prefix }}2 &middot; Top {{ q2_size }}
+          </button>
+          <button type="button" class="btn btn-sm segment-toggle-btn" data-target="quali-seg-3" data-label="{{ quali_prefix }}3">
+            {{ quali_prefix }}3 &middot; Top {{ q3_size }}
+          </button>
+        </div>
+      {% elif show_position_toggle %}
+        <div class="btn-group toggle-group" role="group">
+          <button type="button" class="btn btn-sm segment-toggle-btn active" id="btn-pos-top10" data-target="pos-top10-panel">Top 10</button>
+          <button type="button" class="btn btn-sm segment-toggle-btn" id="btn-pos-all" data-target="pos-all-panel">All Drivers</button>
+        </div>
+      {% endif %}
+    </div>
+
+    <div class="f1-card rounded-3 p-3 p-md-4">
+      {% if is_qualifying %}
+        {% for seg in [1, 2, 3] %}
+          <div id="quali-seg-{{ seg }}" class="{% if seg != 1 %}d-none{% endif %}">
+            {% if quali_gap_charts.get(seg) %}
+              {{ quali_gap_charts[seg]|safe }}
+            {% else %}
+              <div class="text-muted">No lap times are available for {{ quali_prefix }}{{ seg }}.</div>
+            {% endif %}
+          </div>
+        {% endfor %}
+      {% elif show_position_toggle %}
+        <div id="pos-top10-panel">{{ position_top10_html|safe }}</div>
+        <div id="pos-all-panel" class="d-none">{{ position_html|safe }}</div>
+      {% elif position_html %}
+        {{ position_html|safe }}
+      {% else %}
+        <div class="text-muted">No position data is available for this session.</div>
+      {% endif %}
+    </div>
+  </section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    document.querySelectorAll(".toggle-group").forEach(function (group) {
+      const buttons = group.querySelectorAll("button");
+
+      buttons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          buttons.forEach(function (b) {
+            b.classList.toggle("active", b === btn);
+            document.getElementById(b.dataset.target).classList.toggle("d-none", b !== btn);
+          });
+
+          if (btn.dataset.label) {
+            document.querySelectorAll(".seg-label").forEach(function (el) {
+              el.textContent = btn.dataset.label;
+            });
+          }
+
+          const panel = document.getElementById(btn.dataset.target);
+          const plotDiv = panel.querySelector(".plotly-graph-div");
+          if (plotDiv && window.Plotly) {
+            window.Plotly.Plots.resize(plotDiv);
+          }
+        });
+      });
+    });
+  });
+</script>
+{% endblock %}
