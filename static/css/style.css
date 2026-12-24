@@ -224,8 +224,7 @@ body {
 }
 
 .console-select,
-.form-select,
-.form-control {
+.form-select {
   background-color: rgba(10, 10, 16, 0.88);
   border-color: var(--f1-border-strong);
   color: var(--f1-text);
@@ -233,8 +232,7 @@ body {
 }
 
 .console-select:focus,
-.form-select:focus,
-.form-control:focus {
+.form-select:focus {
   background-color: rgba(12, 12, 20, 0.95);
   border-color: var(--f1-red);
   box-shadow: 0 0 0 0.2rem rgba(225, 6, 0, 0.22);
