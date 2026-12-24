@@ -144,7 +144,7 @@ def get_track_outline(session, locations, start_lap, end_lap, fallback_window):
             continue
 
         recorded_time = (candidate["Date"].iloc[-1] - candidate["Date"].iloc[0]).total_seconds()
-        if recorded_time >= lap_time * 0.85:
+        if recorded_time >= lap_time * 0.95:
             points = candidate
             break
 
