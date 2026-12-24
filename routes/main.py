@@ -42,8 +42,8 @@ def api_events():
     try:
         events = get_events_for_year(year)
         return jsonify({"events": events})
-    except Exception as exc:
-        return jsonify({"error": f"Failed to load event schedule: {exc}"}), 500
+    except Exception as error:
+        return jsonify({"error": f"Failed to load event schedule: {error}"}), 500
 
 
 @main_bp.route("/api/sessions")
@@ -58,8 +58,8 @@ def api_sessions():
 
     try:
         sessions = get_sessions_for_event(year, gp_name)
-    except Exception as exc:
-        return jsonify({"error": f"Failed to load sessions: {exc}"}), 500
+    except Exception as error:
+        return jsonify({"error": f"Failed to load sessions: {error}"}), 500
 
     if sessions is None:
         return jsonify({"error": f"Grand Prix '{gp_name}' not found in {year}."}), 404

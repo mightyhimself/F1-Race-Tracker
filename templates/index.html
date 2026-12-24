@@ -12,14 +12,14 @@
       <div class="col-lg-9 col-xl-8">
         <div class="d-inline-flex align-items-center gap-2 hero-eyebrow mb-3">
           <span class="live-dot"></span>
-          <span class="font-mono text-uppercase">Accurate Timing Records · 2023 – Present</span>
+          <span class="font-mono text-uppercase">Accurate Timing Records · 2023 – 2026</span>
         </div>
 
         <h1 class="hero-title mb-2">
           FORMULA 1 <span class="text-f1-red">RACE TRACKER</span>
         </h1>
         <p class="hero-subtitle mb-4">
-          Step onto the pit wall. Replay every lap on track, compare drivers corner by corner, and decode race strategies and weekend weather.
+          Step onto the pit wall. Replay every lap on track, compare drivers corner by corner and decode race strategies.
         </p>
 
         <div
@@ -34,7 +34,7 @@
               <span id="selected-year-badge" class="font-mono small text-f1-red fw-semibold"></span>
             </div>
             {% set active_year = selected.year or (seasons[0]|string) %}
-            <div id="year-pills" class="d-flex flex-wrap gap-1">
+            <div class="d-flex flex-wrap gap-1">
               {% for season in seasons %}
                 <button
                   type="button"
@@ -74,7 +74,7 @@
                 href="#"
                 data-base-url="{{ url_for('analysis.race_map') }}"
                 data-race-only="true"
-                class="btn btn-f1 px-3 py-2 fw-bold console-link disabled"
+                class="btn btn-f1 px-3 py-2 fw-bold console-link triggers-loading disabled"
               >
                 2D Race Map &rarr;
               </a>
@@ -82,7 +82,7 @@
                 id="console-btn-h2h"
                 href="#"
                 data-base-url="{{ url_for('analysis.head_to_head') }}"
-                class="btn btn-console px-3 py-2 fw-semibold console-link disabled"
+                class="btn btn-console px-3 py-2 fw-semibold console-link triggers-loading disabled"
               >
                 Head-to-Head Comparisons
               </a>

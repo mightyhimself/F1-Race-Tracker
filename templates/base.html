@@ -57,7 +57,7 @@
           </li>
           <li class="nav-item">
             <a
-              class="nav-link nav-analysis-link {% if active_tab == 'race_map' %}active{% endif %} {% if not is_race_map_session %}disabled{% endif %}"
+              class="nav-link nav-analysis-link triggers-loading {% if active_tab == 'race_map' %}active{% endif %} {% if not is_race_map_session %}disabled{% endif %}"
               data-base-url="{{ url_for('analysis.race_map') }}"
               data-race-only="true"
               href="{{ url_for('analysis.race_map', year=selected.year, gp=selected.gp, session=selected.session) if is_race_map_session else '#' }}"
@@ -125,7 +125,7 @@
                 {% else %}
                   <a
                     href="{{ url_for(request.endpoint, year=selected.year, gp=selected.gp, session=ws.code) }}"
-                    class="session-quick-pill {% if active_tab in ['strategy', 'weekend'] %}triggers-loading{% endif %}"
+                    class="session-quick-pill triggers-loading"
                     title="{{ ws.name }}"
                   >
                     {{ ws.code }}

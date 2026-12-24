@@ -2,9 +2,9 @@ import numpy as np
 import pandas as pd
 
 from data.loader import (
+    get_classified_drivers,
     load_lap_car_data,
     load_lap_location,
-    load_session_results,
     parse_utc_timestamp,
 )
 
@@ -27,24 +27,15 @@ def format_laptime(seconds):
 
 
 def get_driver_order(session, valid_drivers):
-    results = load_session_results(session)
-    ordered = []
-
-    for item in results:
-        code = item["driver"]
-        if code in valid_drivers and code not in ordered:
-            ordered.append(code)
+    classified = [code for code in get_classified_drivers(session) if code in valid_drivers]
 
     remaining = []
     for code, info in valid_drivers.items():
-        if code not in ordered:
+        if code not in classified:
             remaining.append((info["fastest_lap_time"], code))
     remaining.sort()
 
-    for _, code in remaining:
-        ordered.append(code)
-
-    return ordered
+    return classified + [code for _, code in remaining]
 
 
 def build_valid_laps(rows):
@@ -221,13 +212,13 @@ def build_track_xy(location_df, lap_start, times):
 
 
 def get_sector_stats(driver_data, start, end):
-    sector = slice(start, end + 1)
+    stop = end + 1
     return {
         "time": float(driver_data["time"][end] - driver_data["time"][start]),
-        "speed": round(float(np.mean(driver_data["speed"][sector]))),
-        "throttle": round(float(np.mean(driver_data["throttle"][sector]))),
-        "brake": round(float(np.mean(driver_data["brake"][sector])) * 100),
-        "gear": min_gear(driver_data["gear"][sector]),
+        "speed": round(float(np.mean(driver_data["speed"][start:stop]))),
+        "throttle": round(float(np.mean(driver_data["throttle"][start:stop]))),
+        "brake": round(float(np.mean(driver_data["brake"][start:stop])) * 100),
+        "gear": min_gear(driver_data["gear"][start:stop]),
     }
 
 

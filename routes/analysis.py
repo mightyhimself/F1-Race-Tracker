@@ -11,24 +11,8 @@ from charts.strategy_charts import (
     build_tyre_strategy_chart,
 )
 from charts.weekend_charts import build_top_speeds_chart
-from config import MAX_SEASON, MIN_SEASON, RACE_MAP_SESSIONS
+from config import MAX_SEASON, MIN_SEASON, RACE_SESSIONS
 from data.loader import get_session_summary, get_sessions_for_event, load_session
-from data.strategy import (
-    get_position_changes,
-    get_driver_order,
-    get_qualifying_cutoffs,
-    get_qualifying_prefix,
-    get_qualifying_progression,
-    get_qualifying_segment_gaps,
-    get_race_pace_data,
-    get_session_leader,
-    get_tyre_strategy,
-    is_qualifying_session,
-    is_race_session,
-    load_positions_df,
-    load_results,
-    load_stints_df,
-)
 from data.weekend_stats import (
     get_theoretical_best_laps,
     get_top_speed_leader,
@@ -100,7 +84,7 @@ def race_map():
     if params is None:
         return _missing_session_redirect()
 
-    if params["session"].upper() not in RACE_MAP_SESSIONS:
+    if params["session"].upper() not in RACE_SESSIONS:
         flash("2D Race Map is only available for Race and Sprint sessions.", "warning")
         return redirect(
             url_for(
@@ -125,6 +109,23 @@ def head_to_head():
 
 @analysis_bp.route("/strategy")
 def strategy():
+    from data.strategy import (
+        get_position_changes,
+        get_driver_order,
+        get_qualifying_cutoffs,
+        get_qualifying_prefix,
+        get_qualifying_progression,
+        get_qualifying_segment_gaps,
+        get_race_pace_data,
+        get_session_leader,
+        get_tyre_strategy,
+        is_qualifying_session,
+        is_race_session,
+        load_positions_df,
+        load_results,
+        load_stints_df,
+    )
+
     year_raw = request.args.get("year", "").strip()
     gp = request.args.get("gp", "").strip()
     session_code = request.args.get("session", "").strip()
