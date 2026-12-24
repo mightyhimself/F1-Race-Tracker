@@ -92,7 +92,6 @@ def add_start_finish(fig, x, y):
             x=[x],
             y=[y],
             mode="markers+text",
-            name="Start / Finish",
             marker={
                 "color": "#FFFFFF",
                 "size": 12,
@@ -103,6 +102,7 @@ def add_start_finish(fig, x, y):
             textposition="top center",
             textfont={"size": 11, "color": TEXT_LIGHT},
             hovertemplate="Start / Finish Line<extra></extra>",
+            showlegend=False,
         )
     )
 

@@ -3,13 +3,15 @@ from dash import Dash, Input, Output, State, dcc, html, no_update
 from charts.h2h_charts import build_micro_sector_map
 from charts.theme import build_empty_figure
 from config import H2H_DRIVER1_COLOR, H2H_DRIVER2_COLOR
-from dash_apps import DASH_INDEX_STRING, make_kpi_card, parse_session_from_search
+from dash_apps import (
+    DASH_INDEX_STRING,
+    STYLESHEETS,
+    make_kpi_card,
+    parse_session_from_search,
+    show_warning,
+)
 from data.head_to_head import NUM_SECTORS, get_drivers_and_laps, get_head_to_head_data
 from data.loader import load_session
-
-
-def show_warning(message):
-    return html.Div(message, className="alert alert-warning mb-3")
 
 
 def color_dot(color, class_name="team-dot"):
@@ -63,16 +65,11 @@ def get_driver_lap_options(driver_code, search):
     return build_lap_options(driver), "fastest"
 
 
-def build_driver_card(h2h_data, driver_number, color):
-    prefix = f"d{driver_number}"
-    code = h2h_data[f"{prefix}_code"]
-    lap_number = h2h_data[f"{prefix}_lap_num"]
-    team = h2h_data[f"{prefix}_team"]
-
+def build_driver_card(code, team, lap_number, lap_time_str, fallback_label, color):
     return make_kpi_card(
         title=f"{code} · Lap {lap_number}",
-        value=h2h_data[f"{prefix}_lap_str"],
-        subtitle=team or f"Driver {driver_number}",
+        value=lap_time_str,
+        subtitle=team or fallback_label,
         dot_color=color,
         border_color=color,
     )
@@ -125,8 +122,22 @@ def build_sectors_card(h2h_data):
 
 def build_kpi_row(h2h_data):
     cards = [
-        build_driver_card(h2h_data, 1, H2H_DRIVER1_COLOR),
-        build_driver_card(h2h_data, 2, H2H_DRIVER2_COLOR),
+        build_driver_card(
+            h2h_data["d1_code"],
+            h2h_data["d1_team"],
+            h2h_data["d1_lap_num"],
+            h2h_data["d1_lap_str"],
+            "Driver 1",
+            H2H_DRIVER1_COLOR,
+        ),
+        build_driver_card(
+            h2h_data["d2_code"],
+            h2h_data["d2_team"],
+            h2h_data["d2_lap_num"],
+            h2h_data["d2_lap_str"],
+            "Driver 2",
+            H2H_DRIVER2_COLOR,
+        ),
         build_gap_card(h2h_data),
         build_sectors_card(h2h_data),
     ]
@@ -206,7 +217,7 @@ def build_map_guide():
             html.Span("How to read:", className="console-label text-f1-red me-1"),
             make_legend_item(H2H_DRIVER1_COLOR, "Red", "Driver 1"),
             html.Span("·", className="text-muted"),
-            make_legend_item(H2H_DRIVER2_COLOR, "Dark Blue", "Driver 2"),
+            make_legend_item(H2H_DRIVER2_COLOR, "Blue", "Driver 2"),
             html.Span("·", className="text-muted"),
             html.Span("Hover any segment for Delta, Speed, Throttle, Braking, and Min Gear"),
         ],
@@ -249,11 +260,7 @@ def register_h2h_app(flask_app):
         server=flask_app,
         url_base_pathname="/dash/h2h/",
         title="Head-to-Head Comparisons",
-        external_stylesheets=[
-            "https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css",
-            "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Titillium+Web:wght@400;600;700;900&display=swap",
-            "/static/css/style.css",
-        ],
+        external_stylesheets=STYLESHEETS,
     )
     dash_app.index_string = DASH_INDEX_STRING
     dash_app.layout = build_layout()
