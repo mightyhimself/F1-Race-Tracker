@@ -361,7 +361,7 @@ def build_qualifying_gap_chart(gap_df, segment_label, cutoff_pos=None):
     return figure_to_html(fig)
 
 
-def add_driver_position_trace(fig, grp, driver, x_col, color, dash):
+def add_driver_position_trace(fig, grp, driver, color, dash):
     hovertemplate = (
         f"<b>{driver}</b><br>"
         "Lap: %{x:.0f}<br>"
@@ -369,7 +369,7 @@ def add_driver_position_trace(fig, grp, driver, x_col, color, dash):
     )
     fig.add_trace(
         go.Scatter(
-            x=grp[x_col],
+            x=grp["LapNumber"],
             y=grp["Position"],
             name=driver,
             mode="lines+markers" if len(grp) <= 85 else "lines",
@@ -379,7 +379,7 @@ def add_driver_position_trace(fig, grp, driver, x_col, color, dash):
         )
     )
     fig.add_annotation(
-        x=grp[x_col].iloc[-1],
+        x=grp["LapNumber"].iloc[-1],
         y=grp["Position"].iloc[-1],
         xanchor="left",
         xshift=6,
@@ -389,7 +389,7 @@ def add_driver_position_trace(fig, grp, driver, x_col, color, dash):
     )
 
 
-def build_position_changes_chart(pos_df, x_col, session, driver_order, max_drivers=None):
+def build_position_changes_chart(pos_df, session, driver_order, max_drivers=None):
     if pos_df is None or pos_df.empty:
         return None
 
@@ -404,7 +404,7 @@ def build_position_changes_chart(pos_df, x_col, session, driver_order, max_drive
     fig = go.Figure()
     seen_teams = set()
     for driver in final_order:
-        grp = pos_df[pos_df["Driver"] == driver].sort_values(x_col)
+        grp = pos_df[pos_df["Driver"] == driver].sort_values("LapNumber")
         team = session.driver_teams.get(driver, "")
         color = session.driver_colors.get(driver, "#FFFFFF")
         dash = "solid"
@@ -412,12 +412,12 @@ def build_position_changes_chart(pos_df, x_col, session, driver_order, max_drive
             dash = "dash"
         elif team:
             seen_teams.add(team)
-        add_driver_position_trace(fig, grp, driver, x_col, color, dash)
+        add_driver_position_trace(fig, grp, driver, color, dash)
 
     plotted = pos_df[pos_df["Driver"].isin(final_order)]
     max_pos = int(plotted["Position"].max())
-    min_x = pos_df[x_col].min()
-    max_x = pos_df[x_col].max()
+    min_x = pos_df["LapNumber"].min()
+    max_x = pos_df["LapNumber"].max()
     pad_x = max(1.0, (max_x - min_x) * 0.08)
 
     apply_f1_theme(fig, height=520)

@@ -113,6 +113,12 @@ def group_valid_laps(laps):
     return {drv: grp for drv, grp in df.groupby("Driver")}
 
 
+def row_sort_key(row):
+    actual = row["actual_best"] if row["actual_best"] is not None else 999999
+    ideal = row["ideal_best"] if row["ideal_best"] is not None else 999999
+    return (actual, ideal, -row["completed_sectors"], row["driver"])
+
+
 def get_ideal_best_laps(session):
     grouped = group_valid_laps(session.laps)
     all_drivers = sorted(set(session.driver_num_to_code.values()) | set(grouped))
@@ -121,14 +127,7 @@ def get_ideal_best_laps(session):
 
     rows = [build_driver_row(code, grouped.get(code), session) for code in all_drivers]
 
-    rows.sort(
-        key=lambda r: (
-            r["actual_best"] if r["actual_best"] is not None else float("inf"),
-            r["ideal_best"] if r["ideal_best"] is not None else float("inf"),
-            -r["completed_sectors"],
-            r["driver"],
-        )
-    )
+    rows.sort(key=row_sort_key)
     for idx, row in enumerate(rows, start=1):
         row["rank"] = idx
 
