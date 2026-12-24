@@ -14,34 +14,27 @@ from data.head_to_head import NUM_SECTORS, get_drivers_and_laps, get_head_to_hea
 from data.loader import load_session
 
 
-def color_dot(color, class_name="team-dot"):
-    return html.Span(className=class_name, style={"backgroundColor": color})
-
-
 def build_driver_options(drivers):
     options = []
-    position = 1
-    for driver in drivers:
+    for position, driver in enumerate(drivers, start=1):
         label = f"P{position} · {driver['code']} — {driver['fastest_lap_str']}"
         if driver["team"]:
             label += f" ({driver['team']})"
         options.append({"label": label, "value": driver["code"]})
-        position += 1
     return options
 
 
 def build_lap_options(driver):
     best_lap = driver["fastest_lap_num"]
     best_time = driver["fastest_lap_str"]
-
     options = [{"label": f"Fastest Lap ({best_time} · Lap {best_lap})", "value": "fastest"}]
 
     for lap in driver["laps"]:
-        lap_number = lap["lap_number"]
-        label = f"Lap {lap_number} — {lap['lap_time_str']}"
-        if lap_number == best_lap:
+        lap_num = lap["lap_number"]
+        label = f"Lap {lap_num} — {lap['lap_time_str']}"
+        if lap_num == best_lap:
             label += " (Best)"
-        options.append({"label": label, "value": str(lap_number)})
+        options.append({"label": label, "value": str(lap_num)})
 
     return options
 
@@ -65,105 +58,75 @@ def get_driver_lap_options(driver_code, search):
     return build_lap_options(driver), "fastest"
 
 
-def build_driver_card(code, team, lap_number, lap_time_str, fallback_label, color):
-    return make_kpi_card(
-        title=f"{code} · Lap {lap_number}",
-        value=lap_time_str,
-        subtitle=team or fallback_label,
-        dot_color=color,
-        border_color=color,
-    )
-
-
-def build_gap_card(h2h_data):
-    driver1 = h2h_data["d1_code"]
-    driver2 = h2h_data["d2_code"]
+def build_kpi_row(h2h_data):
+    d1 = h2h_data["d1_code"]
+    d2 = h2h_data["d2_code"]
     gap = h2h_data["gap_str"]
     track_length = h2h_data["track_length_m"]
 
     if h2h_data["faster_driver"] == 1:
-        value = f"{driver1} -{gap}"
-        subtitle = f"Faster than {driver2} over {track_length} m"
-        color = H2H_DRIVER1_COLOR
+        gap_value = f"{d1} -{gap}"
+        gap_subtitle = f"Faster than {d2} over {track_length} m"
+        gap_color = H2H_DRIVER1_COLOR
     elif h2h_data["faster_driver"] == 2:
-        value = f"{driver2} -{gap}"
-        subtitle = f"Faster than {driver1} over {track_length} m"
-        color = H2H_DRIVER2_COLOR
+        gap_value = f"{d2} -{gap}"
+        gap_subtitle = f"Faster than {d1} over {track_length} m"
+        gap_color = H2H_DRIVER2_COLOR
     else:
-        value = "0.000s"
-        subtitle = "Identical lap times"
-        color = "#FFFFFF"
+        gap_value = "0.000s"
+        gap_subtitle = "Identical lap times"
+        gap_color = "#FFFFFF"
 
-    return make_kpi_card(
-        title="Lap Time Gap",
-        value=value,
-        subtitle=subtitle,
-        border_color=color,
-        value_color=color,
-    )
-
-
-def build_sectors_card(h2h_data):
-    drivers = f"{h2h_data['d1_code']} vs. {h2h_data['d2_code']}"
+    drivers_label = f"{d1} vs. {d2}"
     top_speeds = f"{h2h_data['d1_top_speed']} / {h2h_data['d2_top_speed']}"
     sectors = h2h_data.get("micro_sectors")
-
     if sectors:
-        title = "Micro-Sectors Won"
-        value = f"{sectors['d1_sectors']} – {sectors['d2_sectors']}"
-        subtitle = f"{drivers} · Top speed {top_speeds} km/h"
+        sectors_title = "Micro-Sectors Won"
+        sectors_value = f"{sectors['d1_sectors']} – {sectors['d2_sectors']}"
+        sectors_subtitle = f"{drivers_label} · Top speed {top_speeds} km/h"
     else:
-        title = "Top Speeds"
-        value = top_speeds
-        subtitle = f"Top speed (km/h) · {drivers}"
+        sectors_title = "Top Speeds"
+        sectors_value = top_speeds
+        sectors_subtitle = f"Top speed (km/h) · {drivers_label}"
 
-    return make_kpi_card(title=title, value=value, subtitle=subtitle, subtitle_mono=True)
-
-
-def build_kpi_row(h2h_data):
     cards = [
-        build_driver_card(
-            h2h_data["d1_code"],
-            h2h_data["d1_team"],
-            h2h_data["d1_lap_num"],
-            h2h_data["d1_lap_str"],
-            "Driver 1",
-            H2H_DRIVER1_COLOR,
+        make_kpi_card(
+            title=f"{d1} · Lap {h2h_data['d1_lap_num']}",
+            value=h2h_data["d1_lap_str"],
+            subtitle=h2h_data["d1_team"] or "Driver 1",
+            dot_color=H2H_DRIVER1_COLOR,
+            border_color=H2H_DRIVER1_COLOR,
         ),
-        build_driver_card(
-            h2h_data["d2_code"],
-            h2h_data["d2_team"],
-            h2h_data["d2_lap_num"],
-            h2h_data["d2_lap_str"],
-            "Driver 2",
-            H2H_DRIVER2_COLOR,
+        make_kpi_card(
+            title=f"{d2} · Lap {h2h_data['d2_lap_num']}",
+            value=h2h_data["d2_lap_str"],
+            subtitle=h2h_data["d2_team"] or "Driver 2",
+            dot_color=H2H_DRIVER2_COLOR,
+            border_color=H2H_DRIVER2_COLOR,
         ),
-        build_gap_card(h2h_data),
-        build_sectors_card(h2h_data),
+        make_kpi_card(
+            title="Lap Time Gap",
+            value=gap_value,
+            subtitle=gap_subtitle,
+            border_color=gap_color,
+            value_color=gap_color,
+        ),
+        make_kpi_card(
+            title=sectors_title,
+            value=sectors_value,
+            subtitle=sectors_subtitle,
+            subtitle_mono=True,
+        ),
     ]
     return html.Div(cards, className="row g-3 mb-4")
 
 
-def build_track_badges(h2h_data):
-    track_length = h2h_data["track_length_m"]
-    track_length_km = track_length / 1000
-    sector_length = round(track_length / NUM_SECTORS)
-    badge_class = "badge text-bg-dark border border-secondary px-2 py-2"
-
-    return [
-        html.Span(f"Track Length: {track_length:,} m ({track_length_km:.2f} km)", className=badge_class),
-        html.Span(f"Sector Length: ~{sector_length:,} m", className=badge_class),
-    ]
-
-
 def make_dropdown(label, dropdown_id, placeholder, value=None, dot_color=None):
     if dot_color:
-        label_element = html.Label(
-            [color_dot(dot_color), label],
-            className="console-label mb-2 d-flex align-items-center gap-2",
-        )
+        dot = html.Span(className="team-dot", style={"backgroundColor": dot_color})
+        label_el = html.Label([dot, label], className="console-label mb-2 d-flex align-items-center gap-2")
     else:
-        label_element = html.Label(label, className="console-label mb-2 d-block")
+        label_el = html.Label(label, className="console-label mb-2 d-block")
 
     dropdown = dcc.Dropdown(
         id=dropdown_id,
@@ -173,71 +136,75 @@ def make_dropdown(label, dropdown_id, placeholder, value=None, dot_color=None):
         placeholder=placeholder,
         className="f1-dash-dropdown",
     )
-    return html.Div([label_element, dropdown], className="col-md-3")
+    return html.Div([label_el, dropdown], className="col-md-3")
 
 
-def build_selection_card():
-    dropdowns = [
-        make_dropdown("Driver 1", "h2h-driver1", "Select Driver 1", dot_color=H2H_DRIVER1_COLOR),
-        make_dropdown("Lap (Driver 1)", "h2h-lap1", "Select lap", value="fastest"),
-        make_dropdown("Driver 2", "h2h-driver2", "Select Driver 2", dot_color=H2H_DRIVER2_COLOR),
-        make_dropdown("Lap (Driver 2)", "h2h-lap2", "Select lap", value="fastest"),
-    ]
-    row = html.Div(dropdowns, className="row g-3 align-items-end")
-    card_body = html.Div(row, className="card-body p-3 p-md-4")
-    return html.Div(card_body, className="card f1-card border-0 shadow-sm mb-4")
-
-
-def build_map_header():
-    title = html.H2("Micro-Sector Track Dominance", className="h5 fw-bold mb-1")
-    description = html.P(
-        f"Circuit divided into {NUM_SECTORS} equal distance segments, "
-        "colored by whichever driver was faster through each segment.",
-        className="small text-muted mb-0",
+def build_layout():
+    selection_card = html.Div(
+        html.Div(
+            html.Div(
+                [
+                    make_dropdown("Driver 1", "h2h-driver1", "Select Driver 1", dot_color=H2H_DRIVER1_COLOR),
+                    make_dropdown("Lap (Driver 1)", "h2h-lap1", "Select lap", value="fastest"),
+                    make_dropdown("Driver 2", "h2h-driver2", "Select Driver 2", dot_color=H2H_DRIVER2_COLOR),
+                    make_dropdown("Lap (Driver 2)", "h2h-lap2", "Select lap", value="fastest"),
+                ],
+                className="row g-3 align-items-end",
+            ),
+            className="card-body p-3 p-md-4",
+        ),
+        className="card f1-card border-0 shadow-sm mb-4",
     )
-    badges = html.Div(id="h2h-track-badges", className="d-flex flex-wrap gap-2 font-mono small")
 
-    return html.Div(
-        [html.Div([title, description]), badges],
+    map_header = html.Div(
+        [
+            html.Div(
+                [
+                    html.H2("Micro-Sector Track Dominance", className="h5 fw-bold mb-1"),
+                    html.P(
+                        f"Circuit divided into {NUM_SECTORS} equal distance segments, "
+                        "colored by whichever driver was faster through each segment.",
+                        className="small text-muted mb-0",
+                    ),
+                ]
+            ),
+            html.Div(id="h2h-track-badges", className="d-flex flex-wrap gap-2 font-mono small"),
+        ],
         className="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3",
     )
 
-
-def make_legend_item(color, color_name, driver_name):
-    return html.Span([
-        color_dot(color, "team-dot me-1"),
-        html.Strong(color_name, className="text-light"),
-        f" = {driver_name}",
-    ])
-
-
-def build_map_guide():
-    return html.Div(
+    map_guide = html.Div(
         [
             html.Span("How to read:", className="console-label text-f1-red me-1"),
-            make_legend_item(H2H_DRIVER1_COLOR, "Red", "Driver 1"),
+            html.Span([
+                html.Span(className="team-dot me-1", style={"backgroundColor": H2H_DRIVER1_COLOR}),
+                html.Strong("Red", className="text-light"),
+                " = Driver 1",
+            ]),
             html.Span("·", className="text-muted"),
-            make_legend_item(H2H_DRIVER2_COLOR, "Blue", "Driver 2"),
+            html.Span([
+                html.Span(className="team-dot me-1", style={"backgroundColor": H2H_DRIVER2_COLOR}),
+                html.Strong("Blue", className="text-light"),
+                " = Driver 2",
+            ]),
             html.Span("·", className="text-muted"),
             html.Span("Hover any segment for Delta, Speed, Throttle, Braking, and Min Gear"),
         ],
         className="chart-guide d-flex flex-wrap align-items-center gap-3 px-3 py-2 rounded-2 mb-3 small",
     )
 
-
-def build_map_card():
-    graph = dcc.Graph(
+    map_graph = dcc.Graph(
         id="h2h-map-graph",
         figure=build_empty_figure("Select two drivers to compare their laps.", height=540),
         config={"responsive": True, "displayModeBar": "hover"},
     )
-    card_body = html.Div([build_map_header(), build_map_guide(), graph], className="card-body p-4")
-    return html.Div(card_body, className="card f1-card border-0 shadow-sm")
+    map_card = html.Div(
+        html.Div([map_header, map_guide, map_graph], className="card-body p-4"),
+        className="card f1-card border-0 shadow-sm",
+    )
 
-
-def build_layout():
     results = dcc.Loading(
-        [html.Div(id="h2h-kpi-row"), build_map_card()],
+        [html.Div(id="h2h-kpi-row"), map_card],
         type="circle",
         color=H2H_DRIVER1_COLOR,
     )
@@ -245,7 +212,7 @@ def build_layout():
     return html.Div(
         [
             dcc.Location(id="h2h-url", refresh=False),
-            build_selection_card(),
+            selection_card,
             html.Div(id="h2h-load-error"),
             html.Div(id="h2h-status"),
             results,
@@ -292,10 +259,7 @@ def register_h2h_app(flask_app):
 
         options = build_driver_options(drivers)
         driver1 = drivers[0]["code"]
-        driver2 = driver1
-        if len(drivers) > 1:
-            driver2 = drivers[1]["code"]
-
+        driver2 = drivers[1]["code"] if len(drivers) > 1 else driver1
         return options, driver1, options, driver2, html.Div()
 
     @dash_app.callback(
@@ -345,9 +309,14 @@ def register_h2h_app(flask_app):
             empty_map = build_empty_figure("Try selecting a different driver or lap number.")
             return warning, html.Div(), [], empty_map
 
-        kpi_row = build_kpi_row(h2h_data)
-        track_badges = build_track_badges(h2h_data)
-        track_map = build_micro_sector_map(h2h_data)
-        return html.Div(), kpi_row, track_badges, track_map
+        track_length = h2h_data["track_length_m"]
+        sector_length = round(track_length / NUM_SECTORS)
+        badge_class = "badge text-bg-dark border border-secondary px-2 py-2"
+        track_badges = [
+            html.Span(f"Track Length: {track_length:,} m ({track_length / 1000:.2f} km)", className=badge_class),
+            html.Span(f"Sector Length: ~{sector_length:,} m", className=badge_class),
+        ]
+
+        return html.Div(), build_kpi_row(h2h_data), track_badges, build_micro_sector_map(h2h_data)
 
     return dash_app

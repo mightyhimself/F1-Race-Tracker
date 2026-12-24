@@ -34,7 +34,18 @@ def build_hover_text(segment, d1_code, d2_code):
     return "<br>".join(lines)
 
 
-def add_track_outline(fig, segments):
+def build_micro_sector_map(h2h_data):
+    sectors = h2h_data.get("micro_sectors")
+    if not sectors:
+        return build_empty_figure("Track position data is not available for this lap.", height=540)
+
+    d1_code = h2h_data["d1_code"]
+    d2_code = h2h_data["d2_code"]
+    segments = sectors["segments"]
+    total_sectors = len(segments)
+
+    fig = go.Figure()
+
     outline_x = []
     outline_y = []
     for segment in segments:
@@ -52,45 +63,44 @@ def add_track_outline(fig, segments):
         )
     )
 
-
-def add_segment(fig, segment, d1_code, d2_code):
-    color = H2H_DRIVER1_COLOR if segment["winner"] == 1 else H2H_DRIVER2_COLOR
-
-    fig.add_trace(
-        go.Scatter(
-            x=segment["x"],
-            y=segment["y"],
-            mode="lines",
-            line={"color": color, "width": 8.5},
-            hoverinfo="text",
-            text=build_hover_text(segment, d1_code, d2_code),
-            hoverlabel={
-                "bgcolor": "#151520",
-                "bordercolor": color,
-                "font": {"color": TEXT_LIGHT, "size": 12},
-            },
-            showlegend=False,
+    for segment in segments:
+        color = H2H_DRIVER1_COLOR if segment["winner"] == 1 else H2H_DRIVER2_COLOR
+        fig.add_trace(
+            go.Scatter(
+                x=segment["x"],
+                y=segment["y"],
+                mode="lines",
+                line={"color": color, "width": 8.5},
+                hoverinfo="text",
+                text=build_hover_text(segment, d1_code, d2_code),
+                hoverlabel={
+                    "bgcolor": "#151520",
+                    "bordercolor": color,
+                    "font": {"color": TEXT_LIGHT, "size": 12},
+                },
+                showlegend=False,
+            )
         )
-    )
 
-
-def add_legend_item(fig, driver_code, sectors_won, total_sectors, color):
-    fig.add_trace(
-        go.Scatter(
-            x=[None],
-            y=[None],
-            mode="lines",
-            name=f"{driver_code} faster ({sectors_won} / {total_sectors} sectors)",
-            line={"color": color, "width": 6},
+    # Empty traces just to show both drivers cleanly in the legend
+    for code, won, color in (
+        (d1_code, sectors["d1_sectors"], H2H_DRIVER1_COLOR),
+        (d2_code, sectors["d2_sectors"], H2H_DRIVER2_COLOR),
+    ):
+        fig.add_trace(
+            go.Scatter(
+                x=[None],
+                y=[None],
+                mode="lines",
+                name=f"{code} faster ({won} / {total_sectors} sectors)",
+                line={"color": color, "width": 6},
+            )
         )
-    )
 
-
-def add_start_finish(fig, x, y):
     fig.add_trace(
         go.Scatter(
-            x=[x],
-            y=[y],
+            x=[sectors["start_x"]],
+            y=[sectors["start_y"]],
             mode="markers+text",
             marker={
                 "color": "#FFFFFF",
@@ -106,8 +116,6 @@ def add_start_finish(fig, x, y):
         )
     )
 
-
-def style_track_map(fig):
     apply_f1_theme(fig, height=680)
     fig.update_xaxes(visible=False)
     fig.update_yaxes(visible=False, scaleanchor="x", scaleratio=1)
@@ -123,25 +131,4 @@ def style_track_map(fig):
             "bgcolor": "rgba(0,0,0,0)",
         },
     )
-
-
-def build_micro_sector_map(h2h_data):
-    sectors = h2h_data.get("micro_sectors")
-    if not sectors:
-        return build_empty_figure("Track position data is not available for this lap.", height=540)
-
-    d1_code = h2h_data["d1_code"]
-    d2_code = h2h_data["d2_code"]
-    segments = sectors["segments"]
-    total_sectors = len(segments)
-
-    fig = go.Figure()
-    add_track_outline(fig, segments)
-    for segment in segments:
-        add_segment(fig, segment, d1_code, d2_code)
-
-    add_legend_item(fig, d1_code, sectors["d1_sectors"], total_sectors, H2H_DRIVER1_COLOR)
-    add_legend_item(fig, d2_code, sectors["d2_sectors"], total_sectors, H2H_DRIVER2_COLOR)
-    add_start_finish(fig, sectors["start_x"], sectors["start_y"])
-    style_track_map(fig)
     return fig

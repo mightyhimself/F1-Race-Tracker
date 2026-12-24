@@ -55,6 +55,7 @@ def build_valid_laps(rows):
         lap_time = float(lap_time)
         start_time = lap_starts.get(lap_num)
 
+        # Lap 1 sometimes misses date_start, so estimate it from lap 2
         if start_time is None and (lap_num + 1) in lap_starts:
             start_time = lap_starts[lap_num + 1] - pd.Timedelta(seconds=lap_time)
 
@@ -134,6 +135,7 @@ def add_elapsed_time(df, lap_start, required_columns):
 def calculate_distance(times, speeds):
     distances = [0.0]
     total_distance = 0.0
+    # Convert km/h to m/s and accumulate distance step by step
     for i in range(1, len(times)):
         seconds = times[i] - times[i - 1]
         meters_per_second = speeds[i - 1] / 3.6
@@ -153,7 +155,8 @@ def build_lap_telemetry(car_df, lap_start, lap_time):
     recorded_times = df["Elapsed"].to_numpy(dtype=float)
     speed = df["Speed"].to_numpy(dtype=float)
     throttle = df["Throttle"].fillna(0.0).to_numpy(dtype=float)
-    brake = np.where(df["Brake"].fillna(0.0).to_numpy(dtype=float) > 0, 1.0, 0.0)
+    brake_raw = df["Brake"].fillna(0.0).to_numpy(dtype=float)
+    brake = np.where(brake_raw > 0, 1.0, 0.0)
     gear = df["Gear"].fillna(0.0).to_numpy(dtype=float)
 
     times_inside_lap = recorded_times[(recorded_times > 0.0) & (recorded_times < lap_time)]
@@ -175,6 +178,7 @@ def build_lap_telemetry(car_df, lap_start, lap_time):
 
 
 def resample_by_distance(telemetry, common_distance, track_length):
+    # Stretch/shrink lap distance so both drivers align on the same track length
     scale = track_length / telemetry["distance"][-1]
     distance = telemetry["distance"] * scale
 
@@ -191,6 +195,8 @@ def resample_by_distance(telemetry, common_distance, track_length):
 
 
 def min_gear(gears):
+    if len(gears) == 0:
+        return 0
     positive_gears = gears[gears > 0]
     if len(positive_gears) > 0:
         return int(np.min(positive_gears))
@@ -286,14 +292,6 @@ def load_track_position(session, driver, lap, times):
     return build_track_xy(location_df, lap["start_dt"], times)
 
 
-def get_faster_driver(time_difference):
-    if abs(time_difference) < 0.0005:
-        return 0
-    if time_difference > 0:
-        return 1
-    return 2
-
-
 def get_head_to_head_data(session, driver1_code, lap1_choice, driver2_code, lap2_choice):
     drivers = get_drivers_and_laps(session)["by_code"]
     if driver1_code not in drivers or driver2_code not in drivers:
@@ -323,6 +321,12 @@ def get_head_to_head_data(session, driver1_code, lap1_choice, driver2_code, lap2
         )
 
     time_difference = lap2["lap_time"] - lap1["lap_time"]
+    if abs(time_difference) < 0.0005:
+        faster_driver = 0
+    elif time_difference > 0:
+        faster_driver = 1
+    else:
+        faster_driver = 2
 
     return {
         "micro_sectors": micro_sectors,
@@ -337,6 +341,6 @@ def get_head_to_head_data(session, driver1_code, lap1_choice, driver2_code, lap2
         "d2_lap_num": lap2["lap_number"],
         "d2_lap_str": lap2["lap_time_str"],
         "d2_top_speed": round(float(np.max(driver2_data["speed"]))),
-        "faster_driver": get_faster_driver(time_difference),
+        "faster_driver": faster_driver,
         "gap_str": f"{abs(time_difference):.3f}s",
     }
