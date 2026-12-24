@@ -14,9 +14,9 @@ def format_lap_time(seconds, missing="-"):
     return f"{secs:.3f}"
 
 
-def format_delta(seconds):
+def format_delta(seconds, missing="No Time"):
     if seconds is None:
-        return "DNF"
+        return missing
     if seconds <= 0.0005:
         return "0.000s"
     return f"+{seconds:.3f}s"
@@ -47,91 +47,92 @@ def weather_stat(weather, col, agg):
     return round(float(vals.mean()), 1)
 
 
+def get_driver_bests(grp):
+    if grp is None:
+        return None, None, None, None
+    s1 = grp["Sector1Time"].min()
+    s2 = grp["Sector2Time"].min()
+    s3 = grp["Sector3Time"].min()
+    actual = grp["LapTime"].min()
+    return (
+        float(s1) if pd.notna(s1) else None,
+        float(s2) if pd.notna(s2) else None,
+        float(s3) if pd.notna(s3) else None,
+        float(actual) if pd.notna(actual) else None,
+    )
+
+
 def build_driver_row(code, grp, session):
-    best_s1 = best_s2 = best_s3 = actual_best = None
-    if grp is not None:
-        best_s1 = grp["Sector1Time"].min()
-        best_s2 = grp["Sector2Time"].min()
-        best_s3 = grp["Sector3Time"].min()
-        actual_best = grp["LapTime"].min()
-
-    s1 = float(best_s1) if pd.notna(best_s1) else None
-    s2 = float(best_s2) if pd.notna(best_s2) else None
-    s3 = float(best_s3) if pd.notna(best_s3) else None
-
+    s1, s2, s3, raw_actual = get_driver_bests(grp)
     if s1 is not None and s2 is not None and s3 is not None:
-        theoretical = s1 + s2 + s3
-        actual = float(actual_best) if pd.notna(actual_best) else None
-        delta = max(0.0, actual - theoretical) if actual is not None else None
+        ideal = s1 + s2 + s3
+        actual = raw_actual
+        delta = max(0.0, actual - ideal) if actual is not None else None
     else:
-        theoretical = None
+        ideal = None
         actual = None
         delta = None
 
-    completed_sectors = 0
-    for val in (s1, s2, s3):
-        if val is not None:
-            completed_sectors += 1
+    completed_sectors = sum(v is not None for v in (s1, s2, s3))
+    is_race = session.session_code in {"R", "S"}
+    has_timed_lap = raw_actual is not None
+    lap_missing = "DNF" if (is_race and not has_timed_lap) else "No Time"
+    sector_missing = "DNF" if (is_race and not has_timed_lap and completed_sectors == 0) else "No Time"
 
     return {
         "driver": code,
         "team_name": session.driver_teams.get(code, ""),
         "team_color": get_driver_color(code, session),
         "actual_best": actual,
-        "actual_best_str": format_lap_time(actual, missing="DNF"),
+        "actual_best_str": format_lap_time(actual, missing=lap_missing),
         "best_s1": s1,
         "best_s2": s2,
         "best_s3": s3,
-        "best_s1_str": format_lap_time(s1, missing="DNF"),
-        "best_s2_str": format_lap_time(s2, missing="DNF"),
-        "best_s3_str": format_lap_time(s3, missing="DNF"),
-        "theoretical_best": theoretical,
-        "theoretical_best_str": format_lap_time(theoretical, missing="DNF"),
+        "best_s1_str": format_lap_time(s1, missing=sector_missing),
+        "best_s2_str": format_lap_time(s2, missing=sector_missing),
+        "best_s3_str": format_lap_time(s3, missing=sector_missing),
+        "ideal_best": ideal,
+        "ideal_best_str": format_lap_time(ideal, missing=lap_missing),
         "delta": delta,
-        "delta_str": format_delta(delta),
+        "delta_str": format_delta(delta, missing=lap_missing),
         "completed_sectors": completed_sectors,
         "is_best_actual": False,
         "is_best_s1": False,
         "is_best_s2": False,
         "is_best_s3": False,
-        "is_best_theoretical": False,
+        "is_best_ideal": False,
     }
 
 
-def get_theoretical_best_laps(session):
-    grouped = {}
-    if not session.laps.empty:
-        df = session.laps.copy()
-        for col in ("LapTime", "Sector1Time", "Sector2Time", "Sector3Time"):
-            df[col] = df[col].where(df[col] > 0)
-        for drv, grp in df.groupby("Driver"):
-            grouped[drv] = grp
+def group_valid_laps(laps):
+    if laps.empty:
+        return {}
+    df = laps.copy()
+    for col in ("LapTime", "Sector1Time", "Sector2Time", "Sector3Time"):
+        df[col] = df[col].where(df[col] > 0)
+    return {drv: grp for drv, grp in df.groupby("Driver")}
 
-    all_drivers = set(session.driver_num_to_code.values())
-    for code in grouped:
-        all_drivers.add(code)
-    all_drivers = sorted(all_drivers)
 
+def row_sort_key(row):
+    actual = row["actual_best"] if row["actual_best"] is not None else 999999
+    ideal = row["ideal_best"] if row["ideal_best"] is not None else 999999
+    return (actual, ideal, -row["completed_sectors"], row["driver"])
+
+
+def get_ideal_best_laps(session):
+    grouped = group_valid_laps(session.laps)
+    all_drivers = sorted(set(session.driver_num_to_code.values()) | set(grouped))
     if not all_drivers:
         return {"rows": [], "summary": {}}
 
-    rows = []
-    for code in all_drivers:
-        rows.append(build_driver_row(code, grouped.get(code), session))
+    rows = [build_driver_row(code, grouped.get(code), session) for code in all_drivers]
 
-    rows.sort(
-        key=lambda r: (
-            r["actual_best"] if r["actual_best"] is not None else float("inf"),
-            r["theoretical_best"] if r["theoretical_best"] is not None else float("inf"),
-            -r["completed_sectors"],
-            r["driver"],
-        )
-    )
+    rows.sort(key=row_sort_key)
     for idx, row in enumerate(rows, start=1):
         row["rank"] = idx
 
     best_actual, best_actual_driver = mark_best(rows, "actual_best", "is_best_actual")
-    best_theo, best_theo_driver = mark_best(rows, "theoretical_best", "is_best_theoretical")
+    best_ideal, best_ideal_driver = mark_best(rows, "ideal_best", "is_best_ideal")
     mark_best(rows, "best_s1", "is_best_s1")
     mark_best(rows, "best_s2", "is_best_s2")
     mark_best(rows, "best_s3", "is_best_s3")
@@ -139,8 +140,8 @@ def get_theoretical_best_laps(session):
     summary = {
         "fastest_actual_str": format_lap_time(best_actual),
         "fastest_actual_driver": best_actual_driver,
-        "fastest_theoretical_str": format_lap_time(best_theo),
-        "fastest_theoretical_driver": best_theo_driver,
+        "fastest_ideal_str": format_lap_time(best_ideal),
+        "fastest_ideal_driver": best_ideal_driver,
     }
     return {"rows": rows, "summary": summary}
 

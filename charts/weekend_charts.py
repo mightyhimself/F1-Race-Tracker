@@ -24,20 +24,19 @@ def build_top_speeds_chart(df):
             f"Top speed: {row['SpeedST']:.0f} km/h ({lap_str})"
         )
 
-    fig = go.Figure(
-        data=[
-            go.Bar(
-                y=df["Driver"],
-                x=df["SpeedST"],
-                orientation="h",
-                marker={"color": df["Color"], "line": {"width": 0}},
-                text=[f"{v:.0f} km/h" for v in df["SpeedST"]],
-                textposition="outside",
-                textfont={"color": TEXT_LIGHT, "size": 12},
-                hovertext=hover_rows,
-                hovertemplate="%{hovertext}<extra></extra>",
-            )
-        ]
+    fig = go.Figure()
+    fig.add_trace(
+        go.Bar(
+            y=df["Driver"],
+            x=df["SpeedST"],
+            orientation="h",
+            marker={"color": df["Color"], "line": {"width": 0}},
+            text=[f"{v:.0f} km/h" for v in df["SpeedST"]],
+            textposition="outside",
+            textfont={"color": TEXT_LIGHT, "size": 12},
+            hovertext=hover_rows,
+            hovertemplate="%{hovertext}<extra></extra>",
+        )
     )
 
     height = max(380, 28 * len(df) + 80)

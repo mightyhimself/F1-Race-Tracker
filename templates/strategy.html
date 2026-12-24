@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Race Strategy &amp; Pace — F1 Race Tracker{% endblock %}
+{% block title %}Race Strategy &amp; Pace{% if summary %} — {{ summary.event_name }} {{ summary.year }}{% endif %}{% endblock %}
 
 {% block head_extra %}
 {% if plotly_js_cdn %}
@@ -44,17 +44,13 @@
   <header class="mb-4">
     <div class="d-flex flex-wrap align-items-end justify-content-between gap-2">
       <div>
-        <div class="console-label text-f1-red mb-1">
+        <div class="font-mono small text-uppercase text-f1-red fw-semibold mb-1">
           {{ summary.year }} &middot; {{ summary.session_name }}
         </div>
-        <h1 class="mb-1" style="font-weight: 900; letter-spacing: 0.02em;">
-          Race Strategy <span class="text-f1-red">&amp; Pace</span>
-        </h1>
+        <h1 class="h2 fw-bold mb-1">Race Strategy &amp; Pace</h1>
         <p class="text-muted mb-0">
-          {{ summary.event_name }}
-          {% if summary.date %}
-            &middot; <span class="font-mono">{{ summary.date }}</span>
-          {% endif %}
+          {{ summary.event_name }}{% if summary.location %} &middot; {{ summary.location }}{% endif %}{% if summary.country %}, {{ summary.country }}{% endif %}
+          {% if summary.date %} &middot; <span class="font-mono">{{ summary.date }}</span>{% endif %}
         </p>
       </div>
       <div class="d-flex flex-wrap gap-2 font-mono small">
@@ -99,7 +95,7 @@
     <div class="col-6 col-lg-3">
       <div class="kpi-card rounded-3 p-3 h-100">
         {% if is_qualifying %}
-          <div class="console-label mb-1">Biggest {{ quali_prefix }} Evolution</div>
+          <div class="console-label mb-1">Biggest Evolution</div>
           {% if prog_summary and prog_summary.biggest_gain %}
             <div class="kpi-value font-mono text-success">{{ prog_summary.biggest_gain.gain_str }}</div>
             <div class="small mt-1 d-flex align-items-center gap-2">
@@ -117,7 +113,6 @@
             <div class="small mt-1 d-flex align-items-center gap-2">
               <span class="team-dot" data-color="{{ pace_summary.fastest_color }}"></span>
               <span class="fw-semibold font-mono">{{ pace_summary.fastest_driver }}</span>
-              <span class="text-muted">&middot; {{ pace_summary.quick_lap_count }} laps</span>
             </div>
           {% else %}
             <div class="kpi-value text-muted">-</div>
@@ -161,8 +156,7 @@
 
   <section class="mb-4">
     <div class="mb-2">
-      <div class="console-label">01 &middot; Tyre Strategy</div>
-      <h2 class="h4 fw-bold mb-1">Tyre Strategy Timeline</h2>
+      <h2 class="h5 fw-bold mb-1">Tyre Strategy Timeline</h2>
       <p class="small text-muted mb-0">
         {% if is_qualifying %}
           Compounds and stint lengths ordered by final {{ quali_prefix }} classification, with dashed lines separating {{ quali_prefix }}3, {{ quali_prefix }}2, and {{ quali_prefix }}1 eliminations.
@@ -183,21 +177,12 @@
   <section class="mb-4">
     {% if is_qualifying %}
       <div class="mb-2">
-        <div class="console-label">02 &middot; Progression</div>
-        <h2 class="h4 fw-bold mb-1">Qualifying Progression ({{ quali_prefix }}1 &rarr; {{ quali_prefix }}2 &rarr; {{ quali_prefix }}3)</h2>
+        <h2 class="h5 fw-bold mb-1">Qualifying Progression ({{ quali_prefix }}1 &rarr; {{ quali_prefix }}2 &rarr; {{ quali_prefix }}3)</h2>
         <p class="small text-muted mb-0">
-          Compares each driver's best lap time across every segment they reached to show track evolution and time gained.
+          Compares each driver's best lap time across every stage they reached to show track evolution and time gained.
         </p>
       </div>
       <div class="f1-card rounded-3 p-3 p-md-4">
-        <div class="chart-guide d-flex flex-wrap align-items-center gap-3 px-3 py-2 rounded-2 mb-3 small">
-          <span class="console-label text-f1-red me-1">How to read</span>
-          <span><strong class="text-light">Lower</strong> = faster lap</span>
-          <span class="text-muted">&middot;</span>
-          <span><strong class="text-light">Vertical line</strong> = improvement across segments</span>
-          <span class="text-muted">&middot;</span>
-          <span><strong class="text-light">Dashed dividers</strong> = {{ quali_prefix }}3 / {{ quali_prefix }}2 / {{ quali_prefix }}1 zones</span>
-        </div>
         {% if quali_prog_html %}
           {{ quali_prog_html|safe }}
         {% else %}
@@ -206,10 +191,9 @@
       </div>
     {% else %}
       <div class="mb-2">
-        <div class="console-label">02 &middot; Pace Consistency</div>
-        <h2 class="h4 fw-bold mb-1">Race Pace Consistency</h2>
+        <h2 class="h5 fw-bold mb-1">Race Pace Consistency</h2>
         <p class="small text-muted mb-0">
-          Distribution of representative lap times
+          Distribution of clean lap times
           {% if pace_summary %}
             (filtered within <span class="font-mono">{{ pace_summary.threshold_pct }}%</span> of fastest lap to exclude pit stops and Safety Cars).
           {% else %}
@@ -237,24 +221,19 @@
     {% endif %}
   </section>
 
+  {% if is_qualifying or is_race %}
   <section id="position-changes" class="mb-2">
     <div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-2">
       <div>
         {% if is_qualifying %}
-          <div class="console-label">03 &middot; Pace Deficit</div>
-          <h2 class="h4 fw-bold mb-1">Gap to Fastest (<span class="seg-label">{{ quali_prefix }}1</span>)</h2>
+          <h2 class="h5 fw-bold mb-1">Gap to Fastest (<span class="seg-label">{{ quali_prefix }}1</span>)</h2>
           <p class="small text-muted mb-0">
-            Time gap from each driver's best <span class="seg-label font-mono text-light">{{ quali_prefix }}1</span> lap to the fastest driver in this segment, colored by team.
+            Time gap from each driver's best <span class="seg-label font-mono text-light">{{ quali_prefix }}1</span> lap to the fastest driver in this stage, colored by team.
           </p>
         {% else %}
-          <div class="console-label">03 &middot; Position Changes</div>
-          <h2 class="h4 fw-bold mb-1">Position Changes</h2>
+          <h2 class="h5 fw-bold mb-1">Position Changes</h2>
           <p class="small text-muted mb-0">
-            {% if is_race %}
-              Lap-by-lap race order from start to finish (P1 at the top). Dashed lines mark the second car of each team.
-            {% else %}
-              Running session leaderboard ranked by each driver's best lap time up to that point (P1 at the top).
-            {% endif %}
+            Lap-by-lap race order from start to finish (P1 at the top).
           </p>
         {% endif %}
       </div>
@@ -300,6 +279,7 @@
       {% endif %}
     </div>
   </section>
+  {% endif %}
 {% endif %}
 {% endblock %}
 
