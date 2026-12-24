@@ -28,6 +28,8 @@ def mark_best(rows, value_key, flag_key):
         return None, None
     best_val = min(r[value_key] for r in values)
     leader = None
+
+    # Small tolerance so tied fastest times both get highlighted purple
     for r in values:
         if abs(r[value_key] - best_val) < 0.0001:
             r[flag_key] = True
@@ -76,6 +78,8 @@ def build_driver_row(code, grp, session):
     completed_sectors = sum(v is not None for v in (s1, s2, s3))
     is_race = session.session_code in {"R", "S"}
     has_timed_lap = raw_actual is not None
+
+    # Race drivers with no completed lap show DNF; missing individual sectors show No Time
     lap_missing = "DNF" if (is_race and not has_timed_lap) else "No Time"
     sector_missing = "DNF" if (is_race and not has_timed_lap and completed_sectors == 0) else "No Time"
 
@@ -108,6 +112,8 @@ def group_valid_laps(laps):
     if laps.empty:
         return {}
     df = laps.copy()
+
+    # Treat 0 or negative API values as missing
     for col in ("LapTime", "Sector1Time", "Sector2Time", "Sector3Time"):
         df[col] = df[col].where(df[col] > 0)
     return {drv: grp for drv, grp in df.groupby("Driver")}
@@ -140,8 +146,10 @@ def get_ideal_best_laps(session):
     summary = {
         "fastest_actual_str": format_lap_time(best_actual),
         "fastest_actual_driver": best_actual_driver,
+        "fastest_actual_color": get_driver_color(best_actual_driver, session) if best_actual_driver else None,
         "fastest_ideal_str": format_lap_time(best_ideal),
         "fastest_ideal_driver": best_ideal_driver,
+        "fastest_ideal_color": get_driver_color(best_ideal_driver, session) if best_ideal_driver else None,
     }
     return {"rows": rows, "summary": summary}
 
@@ -166,7 +174,11 @@ def get_top_speed_leader(top_speeds):
     if top_speeds.empty:
         return None
     first = top_speeds.iloc[0]
-    return {"driver": first["Driver"], "speed": int(round(first["SpeedST"]))}
+    return {
+        "driver": first["Driver"],
+        "speed": int(round(first["SpeedST"])),
+        "color": first["Color"],
+    }
 
 
 def get_weather_summary(session):

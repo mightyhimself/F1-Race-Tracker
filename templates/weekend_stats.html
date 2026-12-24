@@ -82,6 +82,7 @@
     </div>
   </header>
 
+  <!-- KPI Summary Cards -->
   <div class="row g-3 mb-4">
     <div class="col-6 col-lg-3">
       <div class="kpi-card rounded-3 p-3 h-100">
@@ -98,7 +99,10 @@
         <div class="console-label mb-1">Fastest Actual Lap</div>
         <div class="kpi-value font-mono">{{ lap_stats.summary.fastest_actual_str or '-' }}</div>
         {% if lap_stats.summary.fastest_actual_driver %}
-          <div class="small text-muted font-mono">{{ lap_stats.summary.fastest_actual_driver }}</div>
+          <div class="small mt-1 d-flex align-items-center gap-2">
+            <span class="team-dot" data-color="{{ lap_stats.summary.fastest_actual_color }}"></span>
+            <span class="fw-semibold font-mono">{{ lap_stats.summary.fastest_actual_driver }}</span>
+          </div>
         {% endif %}
       </div>
     </div>
@@ -108,7 +112,10 @@
         <div class="console-label mb-1">Fastest Ideal Lap</div>
         <div class="kpi-value font-mono">{{ lap_stats.summary.fastest_ideal_str or '-' }}</div>
         {% if lap_stats.summary.fastest_ideal_driver %}
-          <div class="small text-muted font-mono">{{ lap_stats.summary.fastest_ideal_driver }}</div>
+          <div class="small mt-1 d-flex align-items-center gap-2">
+            <span class="team-dot" data-color="{{ lap_stats.summary.fastest_ideal_color }}"></span>
+            <span class="fw-semibold font-mono">{{ lap_stats.summary.fastest_ideal_driver }}</span>
+          </div>
         {% endif %}
       </div>
     </div>
@@ -124,12 +131,16 @@
           {% endif %}
         </div>
         {% if top_speed_leader %}
-          <div class="small text-muted font-mono">{{ top_speed_leader.driver }}</div>
+          <div class="small mt-1 d-flex align-items-center gap-2">
+            <span class="team-dot" data-color="{{ top_speed_leader.color }}"></span>
+            <span class="fw-semibold font-mono">{{ top_speed_leader.driver }}</span>
+          </div>
         {% endif %}
       </div>
     </div>
   </div>
 
+  <!-- Ideal vs. Actual Best Laps Table -->
   <section class="mb-4">
     <div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-2">
       <div>
@@ -206,6 +217,7 @@
     </div>
   </section>
 
+  <!-- Top Speeds Chart -->
   <section class="mb-4">
     <div class="mb-2">
       <h2 class="h5 fw-bold mb-0">Top Speeds at the Speed Trap</h2>
@@ -219,6 +231,7 @@
     </div>
   </section>
 
+  <!-- Track & Air Conditions -->
   <section class="mb-2">
     <div class="mb-2">
       <h2 class="h5 fw-bold mb-0">Track &amp; Air Conditions</h2>
@@ -304,6 +317,8 @@
           const bv = b.children[col].dataset.sortValue;
           const aEmpty = av === "";
           const bEmpty = bv === "";
+          
+          // Keep DNF / No Time rows at the bottom regardless of sort direction
           if (aEmpty && bEmpty) return 0;
           if (aEmpty) return 1;
           if (bEmpty) return -1;
