@@ -6,7 +6,6 @@ from data.loader import (
     add_driver_columns,
     fetch_race_control,
     fetch_stints,
-    load_session_positions,
     load_session_results,
     parse_dates,
     parse_utc_timestamp,
@@ -14,8 +13,7 @@ from data.loader import (
 from data.weekend_stats import format_lap_time
 
 QUALIFYING_SESSIONS = {"Q", "SQ"}
-FINISHER_LAP_RATIO = 0.85
-
+FINISHER_LAP_RATIO = 0.85 # Drivers below 85% of race distance are treated as early DNFs
 
 def is_race_session(session):
     return session.session_code in RACE_SESSIONS
@@ -25,6 +23,7 @@ def is_qualifying_session(session):
     return session.session_code in QUALIFYING_SESSIONS
 
 
+# 2026+ has 22 cars (16 advance to Q2); 2023-2025 has 20 cars (15 advance)
 def get_qualifying_cutoffs(session):
     q2_size = 16 if int(session.year) >= 2026 else 15
     return q2_size, 10
@@ -118,6 +117,8 @@ def load_results(session):
 def find_segment_cutoffs(session, df):
     t0 = df["StartDt"].iloc[0]
     cutoffs = []
+    
+    # First try chequered flags at least 5 min apart to find Q1/Q2 end times
     for ts in get_chequered_flags(session):
         if ts < t0:
             continue
@@ -125,6 +126,7 @@ def find_segment_cutoffs(session, df):
             cutoffs.append(ts)
     cutoffs = cutoffs[:2]
 
+    # Use the 2 longest breaks (> 4 min) between lap starts as fallback
     if len(cutoffs) < 2:
         start_times = df["StartDt"].tolist()
         gaps = []
@@ -283,6 +285,7 @@ def filter_quick_laps(laps, threshold):
     fastest_lap = df["LapTime"].min()
     quick = df[df["LapTime"] <= fastest_lap * threshold]
 
+    # Change to 115% if wet/mixed conditions leave too few laps within 107%
     min_laps = max(5, len(df) // 5)
     if len(quick) < min_laps:
         threshold = 1.15
@@ -324,7 +327,6 @@ def get_race_pace_data(session, stints_df, threshold=1.07):
         "fastest_driver": fastest_drv,
         "fastest_median_str": format_lap_time(medians.iloc[0]),
         "fastest_color": get_driver_color(fastest_drv, session),
-        "quick_lap_count": len(quick),
         "threshold_pct": int(round(threshold * 100)),
     }
 
@@ -417,6 +419,7 @@ def get_driver_positions(drv, drv_pos, lap_ends, start_ts, final_pos, min_finish
         while pos_idx + 1 < len(pos_dates) and pos_dates[pos_idx + 1] <= cutoff:
             pos_idx += 1
 
+        # Use official classification on the final lap so post-race penalties show up
         is_last_lap = idx == len(lap_ends) - 1
         if is_last_lap and lap_num >= min_finisher_laps:
             pos_val = final_pos.get(drv, pos_vals[-1])

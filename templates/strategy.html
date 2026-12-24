@@ -60,6 +60,7 @@
     </div>
   </header>
 
+  <!-- KPI Summary Cards -->
   <div class="row g-3 mb-4">
     <div class="col-6 col-lg-3">
       <div class="kpi-card rounded-3 p-3 h-100">
@@ -154,6 +155,7 @@
     </div>
   </div>
 
+  <!-- 1. Tyre Strategy Timeline -->
   <section class="mb-4">
     <div class="mb-2">
       <h2 class="h5 fw-bold mb-1">Tyre Strategy Timeline</h2>
@@ -174,6 +176,7 @@
     </div>
   </section>
 
+  <!-- 2. Qualifying Progression or Race Pace Consistency -->
   <section class="mb-4">
     {% if is_qualifying %}
       <div class="mb-2">
@@ -221,6 +224,7 @@
     {% endif %}
   </section>
 
+  <!-- 3. Gap to Fastest (Qualifying) or Position Changes (Race/Sprint) -->
   {% if is_qualifying or is_race %}
   <section id="position-changes" class="mb-2">
     <div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-2">
@@ -252,8 +256,8 @@
         </div>
       {% elif show_position_toggle %}
         <div class="btn-group toggle-group" role="group">
-          <button type="button" class="btn btn-sm segment-toggle-btn active" id="btn-pos-top10" data-target="pos-top10-panel">Top 10</button>
-          <button type="button" class="btn btn-sm segment-toggle-btn" id="btn-pos-all" data-target="pos-all-panel">All Drivers</button>
+          <button type="button" class="btn btn-sm segment-toggle-btn active" data-target="pos-top10-panel">Top 10</button>
+          <button type="button" class="btn btn-sm segment-toggle-btn" data-target="pos-all-panel">All Drivers</button>
         </div>
       {% endif %}
     </div>
@@ -302,6 +306,7 @@
             });
           }
 
+          // Resize Plotly chart after unhiding its panel so width updates cleanly
           const panel = document.getElementById(btn.dataset.target);
           const plotDiv = panel.querySelector(".plotly-graph-div");
           if (plotDiv && window.Plotly) {

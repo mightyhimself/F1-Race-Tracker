@@ -17,7 +17,7 @@ from config import (
 )
 
 _session_cache = {}
-_fetch_lock = threading.Lock()
+_fetch_lock = threading.Lock() # Lock prevents parallel Dash callbacks from writing the same cache file at once
 _last_request_time = 0.0
 
 
@@ -60,6 +60,7 @@ def _request_json(url, params):
     last_error = None
 
     for _ in range(3):
+        # Throttle requests to stay under OpenF1's rate limit
         wait_time = 0.35 - (time.time() - _last_request_time)
         if _last_request_time > 0 and wait_time > 0:
             time.sleep(wait_time)
@@ -75,6 +76,7 @@ def _request_json(url, params):
             time.sleep(1.0)
             continue
 
+        # OpenF1 returns 404 when a session simply has no records for that endpoint
         if response.status_code == 404:
             return []
         if response.status_code == 429 or response.status_code >= 500:
@@ -134,11 +136,15 @@ def get_events_for_year(year):
 
     for meeting in meetings:
         name = str(meeting.get("meeting_name", "")).strip()
+
+        # Skip pre-season testing and cancelled rounds
         if meeting.get("is_cancelled") or not name or "testing" in name.lower():
             continue
 
         round_num += 1
         start_time = parse_utc_timestamp(meeting.get("date_start"))
+
+        # Hide future weekends that haven't started yet
         if start_time is not None and start_time > now_utc:
             continue
 
@@ -285,6 +291,7 @@ def _build_weather_df(raw_weather):
     for col in cols:
         df[col] = pd.to_numeric(df[col], errors="coerce")
 
+    # Drop 0°C sensor glitches when valid track temperatures exist
     if (df["TrackTemp"].dropna() > 0).any():
         df.loc[df["TrackTemp"] <= 0, "TrackTemp"] = pd.NA
     return df.reset_index(drop=True)
@@ -322,6 +329,7 @@ def load_session(year, gp, session_type):
     session.laps = laps_df
     session.weather_data = weather_df
 
+    # Keep only the 3 most recent sessions in memory
     if len(_session_cache) >= SESSION_CACHE_MAX_SIZE:
         oldest_key = list(_session_cache.keys())[0]
         del _session_cache[oldest_key]
@@ -446,6 +454,7 @@ def _fetch_locations(session_key, start_dt, end_dt, pad_seconds, cache_name, dri
     df["Y"] = pd.to_numeric(df["y"], errors="coerce")
     df = df.dropna(subset=["Date", "X", "Y"]).sort_values("Date")
 
+    # Filter out (0, 0) GPS dropouts when real track coordinates exist
     non_zero = df[(df["X"] != 0) | (df["Y"] != 0)]
     if not non_zero.empty:
         df = non_zero

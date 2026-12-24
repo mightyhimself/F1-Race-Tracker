@@ -183,6 +183,7 @@ def add_driver_pace_traces(fig, driver, drv_df):
     q1_t, med_t, q3_t, summary_text = build_pace_box_tooltip(driver, drv_df["LapTime"])
     fig.add_trace(
         go.Scatter(
+            # Invisible markers at Q1/median/Q3 replace Plotly's raw-second box hover with M:SS.mmm
             x=[driver, driver, driver],
             y=[q1_t, med_t, q3_t],
             mode="markers",
@@ -238,6 +239,7 @@ def add_progression_lines(fig, prog_df):
     for _, row in prog_df.iterrows():
         times = [row[col] for col in ("Q1", "Q2", "Q3") if pd.notna(row[col])]
         if len(times) >= 2:
+            # None breaks the line so each driver gets a separate vertical segment in one trace
             line_x += [row["Driver"], row["Driver"], None]
             line_y += [min(times), max(times), None]
     if line_x:
@@ -408,6 +410,7 @@ def build_position_changes_chart(pos_df, session, driver_order, max_drivers=None
         team = session.driver_teams.get(driver, "")
         color = session.driver_colors.get(driver, "#FFFFFF")
         dash = "solid"
+        # Second car from the same team gets a dashed line
         if team in seen_teams:
             dash = "dash"
         elif team:

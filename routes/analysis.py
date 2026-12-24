@@ -195,6 +195,8 @@ def strategy():
         q1_size = summary["num_drivers"] or (22 if int(session_data.year) >= 2026 else 20)
 
         stints_df = load_stints_df(session_data)
+        
+        # Only fetch race positions for Race/Sprint and official results when needed
         positions_df = load_session_positions(session_data) if is_race else None
         results = load_results(session_data) if (is_qualifying or is_race) else []
 
