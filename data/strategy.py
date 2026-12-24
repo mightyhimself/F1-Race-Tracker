@@ -506,71 +506,6 @@ def build_race_position_series(session, positions_df, results):
     return pos_df, "LapNumber", summary
 
 
-def append_rank_snapshot(snapshots, best_times, x_col, x_val):
-    ranked = sorted(best_times.items(), key=lambda item: (item[1], item[0]))
-    for pos, (d_code, d_best) in enumerate(ranked, start=1):
-        snapshots.append(
-            {
-                "Driver": d_code,
-                x_col: x_val,
-                "Position": pos,
-                "BestLapStr": format_lap_time(d_best),
-            }
-        )
-    return ranked
-
-
-def build_running_leaderboard(session):
-    laps = session.laps
-    if laps.empty:
-        return pd.DataFrame(), "TimeMin", None
-
-    df = laps.dropna(subset=["LapTime"])
-    df = df[df["LapTime"] > 0].copy()
-    if df.empty:
-        return pd.DataFrame(), "TimeMin", None
-
-    if df["DateStart"].notna().any():
-        df["StartDt"] = pd.to_datetime(df["DateStart"], errors="coerce", utc=True, format="ISO8601")
-        df = df.dropna(subset=["StartDt"]).copy()
-        df["EndDt"] = df["StartDt"] + pd.to_timedelta(df["LapTime"], unit="s")
-        t0 = df["StartDt"].min()
-        df["TimeMin"] = (df["EndDt"] - t0).dt.total_seconds() / 60.0
-        df = df.sort_values("EndDt").reset_index(drop=True)
-        x_col = "TimeMin"
-    else:
-        df["LapNumber"] = df["LapNumber"].fillna(0).astype(int)
-        df = df.sort_values(["LapNumber", "Driver"]).reset_index(drop=True)
-        x_col = "LapNumber"
-
-    best_times = {}
-    snapshots = []
-    for _, row in df.iterrows():
-        drv = row["Driver"]
-        if drv in best_times and row["LapTime"] >= best_times[drv]:
-            continue
-        best_times[drv] = row["LapTime"]
-        append_rank_snapshot(snapshots, best_times, x_col, row[x_col])
-
-    if not snapshots:
-        return pd.DataFrame(), x_col, None
-
-    final_ranked = append_rank_snapshot(snapshots, best_times, x_col, df[x_col].max())
-
-    pos_df = pd.DataFrame(snapshots).drop_duplicates(subset=["Driver", x_col], keep="last")
-    pos_df = pos_df.sort_values(["Driver", x_col]).reset_index(drop=True)
-
-    leader_code, leader_time = final_ranked[0]
-    summary = {
-        "leader": {
-            "driver": leader_code,
-            "best_lap_str": format_lap_time(leader_time),
-            "color": get_driver_color(leader_code, session),
-        }
-    }
-    return pos_df, x_col, summary
-
-
 def get_session_leader(session, results):
     if results:
         top = results[0]
@@ -627,9 +562,3 @@ def get_qualifying_segment_gaps(results, segment_num):
         entry["GapStr"] = "0.000s" if gap < 0.0005 else f"+{gap:.3f}s"
 
     return pd.DataFrame(entries)
-
-
-def get_position_changes(session, positions_df, results):
-    if is_race_session(session):
-        return build_race_position_series(session, positions_df, results)
-    return build_running_leaderboard(session)

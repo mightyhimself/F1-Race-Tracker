@@ -14,7 +14,7 @@ from charts.weekend_charts import build_top_speeds_chart
 from config import MAX_SEASON, MIN_SEASON
 from data.loader import get_session_summary, get_sessions_for_event, load_session
 from data.strategy import (
-    get_position_changes,
+    build_race_position_series,
     get_driver_order,
     get_qualifying_cutoffs,
     get_qualifying_prefix,
@@ -30,7 +30,7 @@ from data.strategy import (
     load_stints_df,
 )
 from data.weekend_stats import (
-    get_theoretical_best_laps,
+    get_ideal_best_laps,
     get_top_speed_leader,
     get_top_speeds,
     get_weather_summary,
@@ -203,27 +203,29 @@ def strategy():
         else:
             pace_df, pace_order, pace_summary = get_race_pace_data(session_data, stints_df)
             pace_html = build_race_pace_chart(pace_df, pace_order)
-            pos_df, x_col, pos_summary = get_position_changes(session_data, positions_df, results)
-            show_position_toggle = not pos_df.empty and pos_df["Driver"].nunique() > 10
-            position_top10_html = (
-                build_position_changes_chart(
-                    pos_df,
-                    x_col,
-                    session_data,
-                    base_order,
-                    is_race=is_race,
-                    max_drivers=10,
-                )
-                if show_position_toggle
-                else None
-            )
-            position_html = build_position_changes_chart(pos_df, x_col, session_data, base_order, is_race=is_race)
             ctx["pace_summary"] = pace_summary
             ctx["pace_html"] = pace_html
-            ctx["pos_summary"] = pos_summary
-            ctx["show_position_toggle"] = show_position_toggle
-            ctx["position_top10_html"] = position_top10_html
-            ctx["position_html"] = position_html
+            if is_race:
+                pos_df, x_col, pos_summary = build_race_position_series(session_data, positions_df, results)
+                show_position_toggle = not pos_df.empty and pos_df["Driver"].nunique() > 10
+                position_top10_html = (
+                    build_position_changes_chart(
+                        pos_df,
+                        x_col,
+                        session_data,
+                        base_order,
+                        max_drivers=10,
+                    )
+                    if show_position_toggle
+                    else None
+                )
+                position_html = build_position_changes_chart(pos_df, x_col, session_data, base_order)
+                ctx["pos_summary"] = pos_summary
+                ctx["show_position_toggle"] = show_position_toggle
+                ctx["position_top10_html"] = position_top10_html
+                ctx["position_html"] = position_html
+            else:
+                ctx["pos_summary"] = {"leader": get_session_leader(session_data, results)}
     except (ValueError, RuntimeError) as exc:
         return render_template(
             "strategy.html",
@@ -279,7 +281,7 @@ def weekend_stats():
 
     selected["session"] = session_data.session_code
     summary = get_session_summary(session_data)
-    lap_stats = get_theoretical_best_laps(session_data)
+    lap_stats = get_ideal_best_laps(session_data)
     top_speeds = get_top_speeds(session_data)
     top_speed_leader = get_top_speed_leader(top_speeds)
     weather = get_weather_summary(session_data)

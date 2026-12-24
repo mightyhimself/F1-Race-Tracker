@@ -8,6 +8,14 @@ COMPOUND_ORDER = ["SOFT", "MEDIUM", "HARD", "INTERMEDIATE", "WET", "UNKNOWN"]
 LIGHT_COMPOUNDS = {"MEDIUM", "HARD"}
 MONO = "JetBrains Mono, monospace"
 MONO_TICKS = {"family": MONO, "size": 11}
+TOP_LEGEND = {
+    "orientation": "h",
+    "yanchor": "bottom",
+    "y": 1.02,
+    "xanchor": "left",
+    "x": 0,
+    "font": {"size": 12, "family": MONO},
+}
 CYAN = "#00E5FF"
 
 
@@ -18,6 +26,37 @@ def add_cutoff_line(fig, text, text_pos, y=None, x=None):
         fig.add_hline(y=y, line=line, annotation_text=text, annotation_position=text_pos, annotation_font=font)
     else:
         fig.add_vline(x=x, line=line, annotation_text=text, annotation_position=text_pos, annotation_font=font)
+
+
+def add_compound_stint_bar(fig, subset, compound, seg_line):
+    text_color = "#111118" if compound in LIGHT_COMPOUNDS else "#FFFFFF"
+    labels = [f"{length}L" for length in subset["StintLength"]]
+    customdata = list(
+        zip(subset["LapStart"], subset["LapEnd"], subset["StintNumber"], subset["Team"], subset["Segment"])
+    )
+    hovertemplate = (
+        "<b>%{y}</b> (%{customdata[3]})<br>"
+        f"Compound: <b>{compound.title()}</b><br>"
+        f"{seg_line}"
+        "Stint %{customdata[2]}: Laps %{customdata[0]}–%{customdata[1]} "
+        "(<b>%{x} laps</b>)<extra></extra>"
+    )
+    fig.add_trace(
+        go.Bar(
+            name=compound.title(),
+            y=subset["Driver"],
+            x=subset["StintLength"],
+            base=subset["LapStart"] - 1,
+            orientation="h",
+            marker={"color": get_compound_color(compound), "line": {"color": "#111118", "width": 1.6}},
+            text=labels,
+            textposition="inside",
+            insidetextanchor="middle",
+            textfont={"size": 10, "color": text_color, "family": MONO},
+            customdata=customdata,
+            hovertemplate=hovertemplate,
+        )
+    )
 
 
 def build_tyre_strategy_chart(stints_df, driver_order, quali_prefix=None, q2_size=15, q3_size=10):
@@ -31,41 +70,9 @@ def build_tyre_strategy_chart(stints_df, driver_order, quali_prefix=None, q2_siz
         if compound not in ordered_compounds:
             ordered_compounds.append(compound)
 
-    has_segments = bool(quali_prefix)
-    seg_line = "Segment: <b>%{customdata[4]}</b><br>" if has_segments else ""
-
+    seg_line = "Segment: <b>%{customdata[4]}</b><br>" if quali_prefix else ""
     for compound in ordered_compounds:
-        subset = stints_df[stints_df["Compound"] == compound]
-        text_color = "#111118" if compound in LIGHT_COMPOUNDS else "#FFFFFF"
-        labels = [f"{length}L" for length in subset["StintLength"]]
-        customdata = list(
-            zip(subset["LapStart"], subset["LapEnd"], subset["StintNumber"], subset["Team"], subset["Segment"])
-        )
-
-        hovertemplate = (
-            "<b>%{y}</b> (%{customdata[3]})<br>"
-            f"Compound: <b>{compound.title()}</b><br>"
-            f"{seg_line}"
-            "Stint %{customdata[2]}: Laps %{customdata[0]}–%{customdata[1]} "
-            "(<b>%{x} laps</b>)<extra></extra>"
-        )
-
-        fig.add_trace(
-            go.Bar(
-                name=compound.title(),
-                y=subset["Driver"],
-                x=subset["StintLength"],
-                base=subset["LapStart"] - 1,
-                orientation="h",
-                marker={"color": get_compound_color(compound), "line": {"color": "#111118", "width": 1.6}},
-                text=labels,
-                textposition="inside",
-                insidetextanchor="middle",
-                textfont={"size": 10, "color": text_color, "family": MONO},
-                customdata=customdata,
-                hovertemplate=hovertemplate,
-            )
-        )
+        add_compound_stint_bar(fig, stints_df[stints_df["Compound"] == compound], compound, seg_line)
 
     max_lap = stints_df["LapEnd"].max()
     apply_f1_theme(fig, height=max(460, len(driver_order) * 26 + 90))
@@ -74,14 +81,7 @@ def build_tyre_strategy_chart(stints_df, driver_order, quali_prefix=None, q2_siz
         margin={"l": 56, "r": 24, "t": 44, "b": 48},
         xaxis_title="Lap Number",
         yaxis_title="",
-        legend={
-            "orientation": "h",
-            "yanchor": "bottom",
-            "y": 1.02,
-            "xanchor": "left",
-            "x": 0,
-            "font": {"size": 12},
-        },
+        legend=TOP_LEGEND,
     )
     fig.update_xaxes(range=[0, max_lap + 1])
     fig.update_yaxes(
@@ -93,11 +93,9 @@ def build_tyre_strategy_chart(stints_df, driver_order, quali_prefix=None, q2_siz
 
     if quali_prefix:
         if len(driver_order) > q3_size:
-            text = f"▼ Eliminated in {quali_prefix}2 (P{q3_size + 1}–P{q2_size})"
-            add_cutoff_line(fig, text, "bottom right", y=q3_size - 0.5)
+            add_cutoff_line(fig, f"▼ Eliminated in {quali_prefix}2 (P{q3_size + 1}–P{q2_size})", "bottom right", y=q3_size - 0.5)
         if len(driver_order) > q2_size:
-            text = f"▼ Eliminated in {quali_prefix}1 (P{q2_size + 1}+)"
-            add_cutoff_line(fig, text, "bottom right", y=q2_size - 0.5)
+            add_cutoff_line(fig, f"▼ Eliminated in {quali_prefix}1 (P{q2_size + 1}+)", "bottom right", y=q2_size - 0.5)
 
     return figure_to_html(fig)
 
@@ -140,79 +138,74 @@ def build_laptime_ticks(y_min, y_max):
     return tickvals, ticktext
 
 
+def build_pace_box_tooltip(driver, times):
+    min_t = times.min()
+    q1_t = times.quantile(0.25)
+    med_t = times.median()
+    q3_t = times.quantile(0.75)
+    max_t = times.max()
+    lap_count = len(times)
+    lap_word = "lap" if lap_count == 1 else "laps"
+    summary_text = (
+        f"<b>{driver}</b> ({lap_count} clean {lap_word})<br>"
+        f"Fastest Lap: <b>{format_lap_time(min_t)}</b><br>"
+        f"Median Pace: <b>{format_lap_time(med_t)}</b><br>"
+        f"Typical Range: <b>{format_lap_time(q1_t)} – {format_lap_time(q3_t)}</b><br>"
+        f"Slowest Clean Lap: <b>{format_lap_time(max_t)}</b><br>"
+        f"Consistency Spread: <b>{q3_t - q1_t:.3f}s</b>"
+    )
+    return q1_t, med_t, q3_t, summary_text
+
+
+def add_driver_pace_traces(fig, driver, drv_df):
+    color = drv_df["Color"].iloc[0]
+    lap_nums = drv_df["LapNumber"].fillna(0).astype(int)
+    customdata = list(zip(drv_df["LapTimeStr"], lap_nums, drv_df["Compound"]))
+    fig.add_trace(
+        go.Box(
+            x=drv_df["Driver"],
+            y=drv_df["LapTime"],
+            name=driver,
+            marker={"color": color, "size": 4},
+            line={"color": color, "width": 1.7},
+            boxpoints="outliers",
+            hoveron="points",
+            customdata=customdata,
+            hovertemplate=(
+                f"<b>{driver}</b><br>"
+                "Lap Time: <b>%{customdata[0]}</b><br>"
+                "Lap %{customdata[1]} · %{customdata[2]}<extra></extra>"
+            ),
+            showlegend=False,
+        )
+    )
+
+    q1_t, med_t, q3_t, summary_text = build_pace_box_tooltip(driver, drv_df["LapTime"])
+    fig.add_trace(
+        go.Scatter(
+            x=[driver, driver, driver],
+            y=[q1_t, med_t, q3_t],
+            mode="markers",
+            marker={"size": 22, "opacity": 0, "color": color},
+            hovertext=[summary_text, summary_text, summary_text],
+            hovertemplate="%{hovertext}<extra></extra>",
+            hoverlabel={"bgcolor": "#141420", "bordercolor": color, "font": {"color": "#f1f1f4", "size": 12}},
+            showlegend=False,
+        )
+    )
+
+
 def build_race_pace_chart(pace_df, driver_order):
     if pace_df is None or pace_df.empty or not driver_order:
         return None
 
     fig = go.Figure()
-
     for driver in driver_order:
         drv_df = pace_df[pace_df["Driver"] == driver]
-        if drv_df.empty:
-            continue
-
-        color = drv_df["Color"].iloc[0]
-        lap_nums = drv_df["LapNumber"].fillna(0).astype(int)
-        customdata = list(zip(drv_df["LapTimeStr"], lap_nums, drv_df["Compound"]))
-
-        hovertemplate = (
-            f"<b>{driver}</b><br>"
-            "Lap Time: <b>%{customdata[0]}</b><br>"
-            "Lap %{customdata[1]} · %{customdata[2]}<extra></extra>"
-        )
-
-        fig.add_trace(
-            go.Box(
-                x=drv_df["Driver"],
-                y=drv_df["LapTime"],
-                name=driver,
-                marker={"color": color, "size": 4},
-                line={"color": color, "width": 1.7},
-                boxpoints="outliers",
-                hoveron="points",
-                customdata=customdata,
-                hovertemplate=hovertemplate,
-                showlegend=False,
-            )
-        )
-
-        times = drv_df["LapTime"]
-        min_t = times.min()
-        q1_t = times.quantile(0.25)
-        med_t = times.median()
-        q3_t = times.quantile(0.75)
-        max_t = times.max()
-        lap_count = len(drv_df)
-        lap_word = "lap" if lap_count == 1 else "laps"
-
-        summary_text = (
-            f"<b>{driver}</b> ({lap_count} clean {lap_word})<br>"
-            f"Fastest Lap: <b>{format_lap_time(min_t)}</b><br>"
-            f"Median Pace: <b>{format_lap_time(med_t)}</b><br>"
-            f"Typical Range: <b>{format_lap_time(q1_t)} – {format_lap_time(q3_t)}</b><br>"
-            f"Slowest Clean Lap: <b>{format_lap_time(max_t)}</b><br>"
-            f"Consistency Spread: <b>{q3_t - q1_t:.3f}s</b>"
-        )
-
-        fig.add_trace(
-            go.Scatter(
-                x=[driver, driver, driver],
-                y=[q1_t, med_t, q3_t],
-                mode="markers",
-                marker={"size": 22, "opacity": 0, "color": color},
-                hovertext=[summary_text, summary_text, summary_text],
-                hovertemplate="%{hovertext}<extra></extra>",
-                hoverlabel={
-                    "bgcolor": "#141420",
-                    "bordercolor": color,
-                    "font": {"color": "#f1f1f4", "size": 12},
-                },
-                showlegend=False,
-            )
-        )
+        if not drv_df.empty:
+            add_driver_pace_traces(fig, driver, drv_df)
 
     tickvals, ticktext = build_laptime_ticks(pace_df["LapTime"].min(), pace_df["LapTime"].max())
-
     apply_f1_theme(fig, height=460)
     fig.update_layout(
         margin={"l": 68, "r": 24, "t": 26, "b": 50},
@@ -222,7 +215,6 @@ def build_race_pace_chart(pace_df, driver_order):
     )
     fig.update_xaxes(categoryorder="array", categoryarray=driver_order, tickfont=MONO_TICKS)
     fig.update_yaxes(tickmode="array", tickvals=tickvals, ticktext=ticktext, tickfont=MONO_TICKS)
-
     return figure_to_html(fig)
 
 
@@ -240,13 +232,7 @@ def build_quali_tooltip(row, col, seg_label, quali_prefix):
     return text
 
 
-def build_qualifying_progression_chart(prog_df, quali_prefix="Q", q2_size=15, q3_size=10):
-    if prog_df is None or prog_df.empty:
-        return None
-
-    fig = go.Figure()
-    driver_order = prog_df["Driver"].tolist()
-
+def add_progression_lines(fig, prog_df):
     line_x = []
     line_y = []
     for _, row in prog_df.iterrows():
@@ -254,7 +240,6 @@ def build_qualifying_progression_chart(prog_df, quali_prefix="Q", q2_size=15, q3
         if len(times) >= 2:
             line_x += [row["Driver"], row["Driver"], None]
             line_y += [min(times), max(times), None]
-
     if line_x:
         fig.add_trace(
             go.Scatter(
@@ -267,57 +252,9 @@ def build_qualifying_progression_chart(prog_df, quali_prefix="Q", q2_size=15, q3
             )
         )
 
-    segment_styles = [
-        ("Q1", f"{quali_prefix}1", "#A855F7", "circle", 9),
-        ("Q2", f"{quali_prefix}2", "#FACC15", "diamond", 9),
-        ("Q3", f"{quali_prefix}3", "#E10600", "circle", 10),
-    ]
-    all_times = []
 
-    for col, seg_label, color, symbol, size in segment_styles:
-        subset = prog_df[prog_df[col].notna()]
-        if subset.empty:
-            continue
-
-        texts = []
-        for _, row in subset.iterrows():
-            texts.append(build_quali_tooltip(row, col, seg_label, quali_prefix))
-        all_times += subset[col].tolist()
-
-        fig.add_trace(
-            go.Scatter(
-                x=subset["Driver"],
-                y=subset[col],
-                mode="markers",
-                name=seg_label,
-                marker={"color": color, "size": size, "symbol": symbol, "line": {"color": "#0b0b10", "width": 1}},
-                hovertext=texts,
-                hovertemplate="%{hovertext}<extra></extra>",
-            )
-        )
-
-    if not all_times:
-        return None
-
-    tickvals, ticktext = build_laptime_ticks(min(all_times), max(all_times))
-    apply_f1_theme(fig, height=470)
-    fig.update_layout(
-        margin={"l": 68, "r": 24, "t": 48, "b": 52},
-        xaxis_title=f"Driver (final {quali_prefix} classification, P1 → P{len(driver_order)})",
-        yaxis_title="Best Lap Time",
-        legend={
-            "orientation": "h",
-            "yanchor": "bottom",
-            "y": 1.02,
-            "xanchor": "left",
-            "x": 0,
-            "font": {"size": 12, "family": MONO},
-        },
-    )
-    fig.update_xaxes(categoryorder="array", categoryarray=driver_order, tickfont=MONO_TICKS)
-    fig.update_yaxes(tickmode="array", tickvals=tickvals, ticktext=ticktext, tickfont=MONO_TICKS)
-
-    if len(driver_order) > q3_size:
+def add_quali_dividers(fig, num_drivers, quali_prefix, q2_size, q3_size):
+    if num_drivers > q3_size:
         fig.add_annotation(
             x=0,
             y=1.02,
@@ -329,9 +266,51 @@ def build_qualifying_progression_chart(prog_df, quali_prefix="Q", q2_size=15, q3
             font={"color": CYAN, "size": 10.5, "family": MONO},
         )
         add_cutoff_line(fig, f"Eliminated in {quali_prefix}2 →", "top right", x=q3_size - 0.5)
-    if len(driver_order) > q2_size:
+    if num_drivers > q2_size:
         add_cutoff_line(fig, f"Eliminated in {quali_prefix}1 →", "top right", x=q2_size - 0.5)
 
+
+def build_qualifying_progression_chart(prog_df, quali_prefix="Q", q2_size=15, q3_size=10):
+    if prog_df is None or prog_df.empty:
+        return None
+
+    fig = go.Figure()
+    driver_order = prog_df["Driver"].tolist()
+    add_progression_lines(fig, prog_df)
+
+    segment_styles = [
+        ("Q1", f"{quali_prefix}1", "#A855F7", "circle", 9),
+        ("Q2", f"{quali_prefix}2", "#FACC15", "diamond", 9),
+        ("Q3", f"{quali_prefix}3", "#E10600", "circle", 10),
+    ]
+    all_times = []
+    for col, seg_label, color, symbol, size in segment_styles:
+        subset = prog_df[prog_df[col].notna()]
+        if subset.empty:
+            continue
+        texts = [build_quali_tooltip(row, col, seg_label, quali_prefix) for _, row in subset.iterrows()]
+        all_times += subset[col].tolist()
+        fig.add_trace(
+            go.Scatter(
+                x=subset["Driver"], y=subset[col], mode="markers", name=seg_label,
+                marker={"color": color, "size": size, "symbol": symbol, "line": {"color": "#0b0b10", "width": 1}},
+                hovertext=texts, hovertemplate="%{hovertext}<extra></extra>",
+            )
+        )
+
+    if not all_times:
+        return None
+
+    tickvals, ticktext = build_laptime_ticks(min(all_times), max(all_times))
+    apply_f1_theme(fig, height=470)
+    fig.update_layout(
+        margin={"l": 68, "r": 24, "t": 48, "b": 52},
+        yaxis_title="Best Lap Time",
+        legend=TOP_LEGEND,
+    )
+    fig.update_xaxes(categoryorder="array", categoryarray=driver_order, tickfont=MONO_TICKS)
+    fig.update_yaxes(tickmode="array", tickvals=tickvals, ticktext=ticktext, tickfont=MONO_TICKS)
+    add_quali_dividers(fig, len(driver_order), quali_prefix, q2_size, q3_size)
     return figure_to_html(fig)
 
 
@@ -339,9 +318,7 @@ def build_qualifying_gap_chart(gap_df, segment_label, cutoff_pos=None):
     if gap_df is None or gap_df.empty:
         return None
 
-    bar_texts = []
-    for _, row in gap_df.iterrows():
-        bar_texts.append(f"{row['GapStr']} ({row['BestTimeStr']})")
+    bar_texts = [f"{g} ({t})" for g, t in zip(gap_df["GapStr"], gap_df["BestTimeStr"])]
     customdata = list(
         zip(gap_df["SegmentPos"], gap_df["Driver"], gap_df["Team"], gap_df["BestTimeStr"], gap_df["GapStr"])
     )
@@ -352,10 +329,7 @@ def build_qualifying_gap_chart(gap_df, segment_label, cutoff_pos=None):
             y=gap_df["Label"],
             x=gap_df["Gap"],
             orientation="h",
-            marker={
-                "color": gap_df["Color"],
-                "line": {"color": "rgba(255,255,255,0.18)", "width": 0.7},
-            },
+            marker={"color": gap_df["Color"], "line": {"color": "rgba(255,255,255,0.18)", "width": 0.7}},
             text=bar_texts,
             textposition="outside",
             textfont={"size": 11, "color": "#e6e6f0", "family": MONO},
@@ -380,24 +354,44 @@ def build_qualifying_gap_chart(gap_df, segment_label, cutoff_pos=None):
     )
     fig.update_xaxes(range=[0, right_limit])
     fig.update_yaxes(
-        categoryorder="array",
-        categoryarray=gap_df["Label"].tolist(),
-        autorange="reversed",
-        tickfont=MONO_TICKS,
+        categoryorder="array", categoryarray=gap_df["Label"].tolist(), autorange="reversed", tickfont=MONO_TICKS
     )
-
     if cutoff_pos is not None and len(gap_df) > cutoff_pos:
-        text = f"▼ Eliminated in {segment_label} (P{cutoff_pos + 1}+)"
-        add_cutoff_line(fig, text, "bottom right", y=cutoff_pos - 0.5)
-
+        add_cutoff_line(fig, f"▼ Eliminated in {segment_label} (P{cutoff_pos + 1}+)", "bottom right", y=cutoff_pos - 0.5)
     return figure_to_html(fig)
 
 
-def build_position_changes_chart(pos_df, x_col, session, driver_order, is_race=True, max_drivers=None):
+def add_driver_position_trace(fig, grp, driver, x_col, color, dash):
+    hovertemplate = (
+        f"<b>{driver}</b><br>"
+        "Lap: %{x:.0f}<br>"
+        "Position: <b>P%{y}</b><extra></extra>"
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=grp[x_col],
+            y=grp["Position"],
+            name=driver,
+            mode="lines+markers" if len(grp) <= 85 else "lines",
+            line={"color": color, "width": 2.3, "dash": dash, "shape": "linear"},
+            marker={"size": 3.5},
+            hovertemplate=hovertemplate,
+        )
+    )
+    fig.add_annotation(
+        x=grp[x_col].iloc[-1],
+        y=grp["Position"].iloc[-1],
+        xanchor="left",
+        xshift=6,
+        text=f"<b>{driver}</b>",
+        showarrow=False,
+        font={"color": color, "size": 10, "family": MONO},
+    )
+
+
+def build_position_changes_chart(pos_df, x_col, session, driver_order, max_drivers=None):
     if pos_df is None or pos_df.empty:
         return None
-
-    fig = go.Figure()
 
     present = set(pos_df["Driver"])
     final_order = [d for d in driver_order if d in present]
@@ -407,64 +401,18 @@ def build_position_changes_chart(pos_df, x_col, session, driver_order, is_race=T
     if max_drivers:
         final_order = final_order[:max_drivers]
 
+    fig = go.Figure()
     seen_teams = set()
-    has_best_lap = "BestLapStr" in pos_df.columns
-
     for driver in final_order:
         grp = pos_df[pos_df["Driver"] == driver].sort_values(x_col)
         team = session.driver_teams.get(driver, "")
         color = session.driver_colors.get(driver, "#FFFFFF")
-
         dash = "solid"
         if team in seen_teams:
             dash = "dash"
         elif team:
             seen_teams.add(team)
-
-        if has_best_lap:
-            customdata = grp["BestLapStr"]
-            hovertemplate = (
-                f"<b>{driver}</b><br>"
-                "Position: <b>P%{y}</b><br>"
-                "Best Lap: <b>%{customdata}</b><extra></extra>"
-            )
-        else:
-            customdata = None
-            x_label = "Lap" if x_col == "LapNumber" else "Time (min)"
-            hovertemplate = (
-                f"<b>{driver}</b><br>"
-                f"{x_label}: %{{x:.0f}}<br>"
-                "Position: <b>P%{y}</b><extra></extra>"
-            )
-
-        show_markers = is_race and len(grp) <= 85
-        fig.add_trace(
-            go.Scatter(
-                x=grp[x_col],
-                y=grp["Position"],
-                name=driver,
-                mode="lines+markers" if show_markers else "lines",
-                line={
-                    "color": color,
-                    "width": 2.3,
-                    "dash": dash,
-                    "shape": "linear" if is_race else "hv",
-                },
-                marker={"size": 3.5},
-                customdata=customdata,
-                hovertemplate=hovertemplate,
-            )
-        )
-
-        fig.add_annotation(
-            x=grp[x_col].iloc[-1],
-            y=grp["Position"].iloc[-1],
-            xanchor="left",
-            xshift=6,
-            text=f"<b>{driver}</b>",
-            showarrow=False,
-            font={"color": color, "size": 10, "family": MONO},
-        )
+        add_driver_position_trace(fig, grp, driver, x_col, color, dash)
 
     plotted = pos_df[pos_df["Driver"].isin(final_order)]
     max_pos = int(plotted["Position"].max())
@@ -475,18 +423,11 @@ def build_position_changes_chart(pos_df, x_col, session, driver_order, is_race=T
     apply_f1_theme(fig, height=520)
     fig.update_layout(
         margin={"l": 58, "r": 48, "t": 26, "b": 48},
-        xaxis_title="Lap Number" if x_col == "LapNumber" else "Session Time (minutes)",
+        xaxis_title="Lap Number",
         yaxis_title="Position",
         hovermode="closest",
         showlegend=False,
     )
     fig.update_xaxes(range=[min_x, max_x + pad_x])
-    fig.update_yaxes(
-        autorange="reversed",
-        tickmode="linear",
-        tick0=1,
-        dtick=1,
-        range=[max_pos + 0.6, 0.4],
-    )
-
+    fig.update_yaxes(autorange="reversed", tickmode="linear", tick0=1, dtick=1, range=[max_pos + 0.6, 0.4])
     return figure_to_html(fig)
