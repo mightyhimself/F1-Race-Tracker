@@ -43,10 +43,9 @@ def build_lap_windows(session):
         if not valid_starts.empty:
             start_times[int(lap_num)] = valid_starts.min()
 
+    # Estimate lap 1 start from lap 2 if the API omits it
     if 1 not in start_times and 2 in start_times:
-        first_lap_time = get_median_lap_time(df, 1)
-        if first_lap_time is None:
-            first_lap_time = 100.0
+        first_lap_time = get_median_lap_time(df, 1) or 100.0
         start_times[1] = start_times[2] - pd.Timedelta(seconds=first_lap_time)
 
     windows = {}
@@ -106,8 +105,8 @@ def get_race_map_metadata(session):
 def format_race_clock(seconds, show_tenths=False):
     if show_tenths:
         total_tenths = max(0, round(seconds * 10))
-        minutes, remaining_tenths = divmod(total_tenths, 600)
-        secs, tenths = divmod(remaining_tenths, 10)
+        total_seconds, tenths = divmod(total_tenths, 10)
+        minutes, secs = divmod(total_seconds, 60)
         return f"{minutes:02d}:{secs:02d}.{tenths}"
 
     total_seconds = max(0, round(seconds))
@@ -127,7 +126,7 @@ def get_track_outline(session, locations, start_lap, end_lap, fallback_window):
         & (laps["StartTime"].notna())
     ]
 
-    laps_without_pit = laps[~laps["IsPitOutLap"].fillna(False).astype(bool)]
+    laps_without_pit = laps[laps["IsPitOutLap"] != True]
     if not laps_without_pit.empty:
         laps = laps_without_pit
 
@@ -144,7 +143,7 @@ def get_track_outline(session, locations, start_lap, end_lap, fallback_window):
             continue
 
         recorded_time = (candidate["Date"].iloc[-1] - candidate["Date"].iloc[0]).total_seconds()
-        if recorded_time >= lap_time * 0.95:
+        if recorded_time >= lap_time * 0.85:
             points = candidate
             break
 
@@ -165,6 +164,7 @@ def get_track_outline(session, locations, start_lap, end_lap, fallback_window):
     track_x = points["X"].to_numpy(dtype=float)[::step].tolist()
     track_y = points["Y"].to_numpy(dtype=float)[::step].tolist()
 
+    # Close the circuit loop if the last point is near the start line
     gap = math.hypot(track_x[-1] - track_x[0], track_y[-1] - track_y[0])
     track_size = max(max(track_x) - min(track_x), max(track_y) - min(track_y))
     if track_size > 0 and gap < track_size * 0.15:
@@ -217,6 +217,7 @@ def get_top3_by_frame(session, time_grid, race_start, fallback_top3):
     return top3_by_frame
 
 
+# Drop short bursts of identical GPS coordinates caused by signal glitches
 def clean_frozen_gps(driver_df, is_still_racing):
     if len(driver_df) < 6:
         return driver_df
@@ -228,20 +229,22 @@ def clean_frozen_gps(driver_df, is_still_racing):
 
     i = 1
     while i < len(xs):
-        if xs[i] == xs[i - 1] and ys[i] == ys[i - 1]:
-            run_start = i - 1
-            while i < len(xs) and xs[i] == xs[run_start] and ys[i] == ys[run_start]:
-                i += 1
-            stopped_seconds = (dates[i - 1] - dates[run_start]).total_seconds()
-            if i < len(xs):
-                is_real_stop = stopped_seconds >= 10.0
-            else:
-                is_real_stop = is_still_racing
-            if run_start > 5 and i - run_start >= 4 and not is_real_stop:
-                for frozen_index in range(run_start + 1, i):
-                    keep[frozen_index] = False
-        else:
+        if xs[i] != xs[i - 1] or ys[i] != ys[i - 1]:
             i += 1
+            continue
+
+        run_start = i - 1
+        while i < len(xs) and xs[i] == xs[run_start] and ys[i] == ys[run_start]:
+            i += 1
+
+        run_length = i - run_start
+        stopped_seconds = (dates[i - 1] - dates[run_start]).total_seconds()
+        is_at_end = i == len(xs)
+        is_real_stop = is_still_racing if is_at_end else stopped_seconds >= 10.0
+
+        if run_start > 5 and run_length >= 4 and not is_real_stop:
+            for idx in range(run_start + 1, i):
+                keep[idx] = False
 
     return driver_df[keep]
 
@@ -263,10 +266,7 @@ def build_cars(roster, locations, time_grid, race_start, start_lap, still_racing
         x_values = np.interp(time_grid, recorded_times, driver_df["X"].to_numpy(dtype=float))
         y_values = np.interp(time_grid, recorded_times, driver_df["Y"].to_numpy(dtype=float))
 
-        if start_lap == 1 and recorded_times[0] < 15.0:
-            visible_from = -1.0
-        else:
-            visible_from = recorded_times[0] - 2.0
+        visible_from = -1.0 if (start_lap == 1 and recorded_times[0] < 15.0) else recorded_times[0] - 2.0
         visible_until = recorded_times[-1] + 5.0
 
         cars.append(
@@ -297,6 +297,7 @@ def load_locations(session, windows, start_lap, end_lap):
     return locations.sort_values("Date").drop_duplicates(subset=["Driver", "Date"], keep="last")
 
 
+# Keep only timestamps inside actual lap windows so red-flag gaps are skipped
 def get_recorded_times(lap_times, time_step):
     times = np.arange(0.0, lap_times[-1][1] + 0.01, time_step)
     kept = []
@@ -357,43 +358,9 @@ def calculate_bounds(track, cars):
     }
 
 
-def get_race_map_data(session, start_lap, end_lap, speed_multiplier=4):
-    metadata = get_race_map_metadata(session)
-    total_laps = metadata["total_laps"]
-    windows = metadata["lap_windows"]
-    if not windows:
-        raise ValueError("No lap timing data is available for this session.")
-
-    start_lap = int(start_lap)
-    end_lap = int(end_lap)
-    if start_lap < 1 or end_lap > total_laps or start_lap > end_lap:
-        raise ValueError(f"Please choose a valid lap range between 1 and {total_laps}.")
-    if end_lap - start_lap + 1 > RACE_MAP_MAX_LAP_RANGE:
-        raise ValueError(
-            f"Please select at most {RACE_MAP_MAX_LAP_RANGE} laps at a time so playback stays smooth."
-        )
-    for lap_num in (start_lap, end_lap):
-        if lap_num not in windows:
-            raise ValueError(f"Lap {lap_num} has no timing data. Please choose a different lap.")
-
-    locations = load_locations(session, windows, start_lap, end_lap)
-    track = get_track_outline(session, locations, start_lap, end_lap, windows[start_lap])
-
-    race_start = windows[start_lap][0]
-    time_grid, time_step = build_time_grid(windows, start_lap, end_lap, speed_multiplier)
-
-    still_racing = set(session.laps[session.laps["LapNumber"] > end_lap]["Driver"])
-    cars = build_cars(
-        metadata["drivers"], locations, time_grid, race_start, start_lap, still_racing
-    )
-    if not cars:
-        raise ValueError("No active car movement data is available for the selected laps.")
-
-    fallback_top3 = [car["driver"]["code"] for car in cars[:3]]
-    while len(fallback_top3) < 3:
-        fallback_top3.append("-")
-    top3_by_frame = get_top3_by_frame(session, time_grid, race_start, fallback_top3)
-
+def build_frame_series(
+    cars, time_grid, race_start, windows, start_lap, end_lap, total_laps, time_step, top3_by_frame, track
+):
     code_to_car = {car["driver"]["code"]: car for car in cars}
     frames_x = []
     frames_y = []
@@ -431,10 +398,6 @@ def get_race_map_data(session, start_lap, end_lap, speed_multiplier=4):
         )
 
     return {
-        "start_lap": start_lap,
-        "end_lap": end_lap,
-        "total_laps": total_laps,
-        "dt_step": time_step,
         "frame_labels": frame_labels,
         "frame_laps": frame_laps,
         "leader_codes": [top3[0] for top3 in top3_by_frame],
@@ -442,11 +405,60 @@ def get_race_map_data(session, start_lap, end_lap, speed_multiplier=4):
         "p3_codes": [top3[2] for top3 in top3_by_frame],
         "leader_x": leader_x,
         "leader_y": leader_y,
-        "drivers": [car["driver"] for car in cars],
         "frames_x": frames_x,
         "frames_y": frames_y,
         "frames_visible": frames_visible,
         "frame_active_counts": frame_active_counts,
+    }
+
+
+def get_race_map_data(session, start_lap, end_lap, speed_multiplier=4):
+    metadata = get_race_map_metadata(session)
+    total_laps = metadata["total_laps"]
+    windows = metadata["lap_windows"]
+    if not windows:
+        raise ValueError("No lap timing data is available for this session.")
+
+    start_lap = int(start_lap)
+    end_lap = int(end_lap)
+    if start_lap < 1 or end_lap > total_laps or start_lap > end_lap:
+        raise ValueError(f"Please choose a valid lap range between 1 and {total_laps}.")
+    if end_lap - start_lap + 1 > RACE_MAP_MAX_LAP_RANGE:
+        raise ValueError(
+            f"Please select at most {RACE_MAP_MAX_LAP_RANGE} laps at a time so playback stays smooth."
+        )
+    for lap_num in (start_lap, end_lap):
+        if lap_num not in windows:
+            raise ValueError(f"Lap {lap_num} has no timing data. Please choose a different lap.")
+
+    locations = load_locations(session, windows, start_lap, end_lap)
+    track = get_track_outline(session, locations, start_lap, end_lap, windows[start_lap])
+
+    race_start = windows[start_lap][0]
+    time_grid, time_step = build_time_grid(windows, start_lap, end_lap, speed_multiplier)
+
+    still_racing = set(session.laps[session.laps["LapNumber"] > end_lap]["Driver"])
+    cars = build_cars(
+        metadata["drivers"], locations, time_grid, race_start, start_lap, still_racing
+    )
+    if not cars:
+        raise ValueError("No active car movement data is available for the selected laps.")
+
+    fallback_top3 = [car["driver"]["code"] for car in cars[:3]]
+    while len(fallback_top3) < 3:
+        fallback_top3.append("-")
+    top3_by_frame = get_top3_by_frame(session, time_grid, race_start, fallback_top3)
+
+    frame_data = build_frame_series(
+        cars, time_grid, race_start, windows, start_lap, end_lap, total_laps, time_step, top3_by_frame, track
+    )
+    return {
+        "start_lap": start_lap,
+        "end_lap": end_lap,
+        "total_laps": total_laps,
+        "dt_step": time_step,
+        "drivers": [car["driver"] for car in cars],
         "track": track,
         "bounds": calculate_bounds(track, cars),
+        **frame_data,
     }

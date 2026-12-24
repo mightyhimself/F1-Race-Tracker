@@ -61,106 +61,6 @@ def build_hud_text(map_data, frame):
     return "   ·   ".join(parts)
 
 
-def add_track(fig, track):
-    for color, width in ((OUTLINE_COLOR, 15), (TRACK_COLOR, 7)):
-        fig.add_trace(
-            go.Scatter(
-                x=track["x"],
-                y=track["y"],
-                mode="lines",
-                line={"color": color, "width": width},
-                hoverinfo="skip",
-                showlegend=False,
-            )
-        )
-
-
-def add_start_finish(fig, track):
-    fig.add_trace(
-        go.Scatter(
-            x=[track["start_x"]],
-            y=[track["start_y"]],
-            mode="markers+text",
-            marker={
-                "color": WHITE,
-                "size": 12,
-                "symbol": "diamond",
-                "line": {"color": OUTLINE_COLOR, "width": 2},
-            },
-            text=["S/F"],
-            textposition="bottom center",
-            textfont={"size": 10, "color": TEXT_LIGHT},
-            hovertemplate="Start / Finish Line<extra></extra>",
-            showlegend=False,
-        )
-    )
-
-
-def add_cars(fig, map_data, styles):
-    labels, sizes, opacities = get_visible_cars(styles, map_data["frames_visible"][0])
-
-    fig.add_trace(
-        go.Scatter(
-            x=map_data["frames_x"][0],
-            y=map_data["frames_y"][0],
-            ids=[style["code"] for style in styles],
-            mode="markers+text",
-            text=labels,
-            textposition="top center",
-            textfont={
-                "size": 10,
-                "color": [style["text_color"] for style in styles],
-                "family": FONT,
-            },
-            marker={
-                "size": sizes,
-                "color": [style["color"] for style in styles],
-                "opacity": opacities,
-                "line": {
-                    "color": [style["line_color"] for style in styles],
-                    "width": [style["line_width"] for style in styles],
-                },
-            },
-            hovertext=[style["hover"] for style in styles],
-            hovertemplate="%{hovertext}<extra></extra>",
-            showlegend=False,
-        )
-    )
-
-
-def add_leader_ring(fig, map_data):
-    fig.add_trace(
-        go.Scatter(
-            x=[map_data["leader_x"][0]],
-            y=[map_data["leader_y"][0]],
-            mode="markers",
-            marker={
-                "symbol": "circle-open",
-                "size": 22,
-                "color": GOLD,
-                "line": {"color": GOLD, "width": 3.2},
-            },
-            hoverinfo="skip",
-            showlegend=False,
-        )
-    )
-
-
-def add_hud(fig, map_data):
-    fig.add_trace(
-        go.Scatter(
-            x=[map_data["bounds"]["hud_x"]],
-            y=[map_data["bounds"]["hud_y"]],
-            mode="text",
-            text=[build_hud_text(map_data, 0)],
-            textposition="middle center",
-            textfont={"size": 18, "color": TEXT_LIGHT, "family": FONT},
-            hoverinfo="skip",
-            showlegend=False,
-        )
-    )
-
-
 def build_frame(map_data, styles, frame):
     labels, sizes, opacities = get_visible_cars(styles, map_data["frames_visible"][frame])
     cars = go.Scatter(
@@ -173,6 +73,7 @@ def build_frame(map_data, styles, frame):
     leader_ring = go.Scatter(x=[map_data["leader_x"][frame]], y=[map_data["leader_y"][frame]])
     hud = go.Scatter(text=[build_hud_text(map_data, frame)])
 
+    # Traces 0-2 are the static track and S/F line; only update cars, leader ring, and HUD
     return go.Frame(
         name=map_data["frame_labels"][frame],
         data=[cars, leader_ring, hud],
@@ -189,9 +90,9 @@ def get_animation_options(frame_duration=0, transition=None):
 
 
 def build_play_buttons(time_step, speed):
-    frame_duration = round(time_step * 1000 / speed)
+    frame_duration = max(50, round(time_step * 1000 / speed))
     play_options = get_animation_options(
-        frame_duration, {"duration": frame_duration - 20, "easing": "linear"}
+        frame_duration, {"duration": max(0, frame_duration - 20), "easing": "linear"}
     )
     play_options["fromcurrent"] = True
 
@@ -223,15 +124,14 @@ def build_play_buttons(time_step, speed):
 
 
 def build_slider(frame_labels):
-    steps = []
-    for label in frame_labels:
-        steps.append(
-            {
-                "label": label,
-                "method": "animate",
-                "args": [[label], get_animation_options()],
-            }
-        )
+    steps = [
+        {
+            "label": label,
+            "method": "animate",
+            "args": [[label], get_animation_options()],
+        }
+        for label in frame_labels
+    ]
 
     return {
         "active": 0,
@@ -285,14 +185,107 @@ def build_lap_markers(frame_laps):
     return markers
 
 
-def style_race_map(fig, bounds):
-    apply_f1_theme(fig, height=800)
-    fig.update_layout(margin={"l": 16, "r": 16, "t": 12, "b": 122})
-    fig.update_xaxes(
-        visible=False,
-        range=[bounds["x_min"], bounds["x_max"]],
-        autorange=False,
+def build_race_map_figure(map_data, speed_multiplier=4, highlight_driver="ALL"):
+    styles = [get_driver_style(driver, highlight_driver) for driver in map_data["drivers"]]
+    track = map_data["track"]
+    bounds = map_data["bounds"]
+    frame_labels = map_data["frame_labels"]
+    labels, sizes, opacities = get_visible_cars(styles, map_data["frames_visible"][0])
+
+    fig = go.Figure()
+
+    for color, width in ((OUTLINE_COLOR, 15), (TRACK_COLOR, 7)):
+        fig.add_trace(
+            go.Scatter(
+                x=track["x"],
+                y=track["y"],
+                mode="lines",
+                line={"color": color, "width": width},
+                hoverinfo="skip",
+                showlegend=False,
+            )
+        )
+
+    fig.add_trace(
+        go.Scatter(
+            x=[track["start_x"]],
+            y=[track["start_y"]],
+            mode="markers+text",
+            marker={
+                "color": WHITE,
+                "size": 12,
+                "symbol": "diamond",
+                "line": {"color": OUTLINE_COLOR, "width": 2},
+            },
+            text=["S/F"],
+            textposition="bottom center",
+            textfont={"size": 10, "color": TEXT_LIGHT},
+            hovertemplate="Start / Finish Line<extra></extra>",
+            showlegend=False,
+        )
     )
+
+    fig.add_trace(
+        go.Scatter(
+            x=map_data["frames_x"][0],
+            y=map_data["frames_y"][0],
+            ids=[style["code"] for style in styles],
+            mode="markers+text",
+            text=labels,
+            textposition="top center",
+            textfont={
+                "size": 10,
+                "color": [style["text_color"] for style in styles],
+                "family": FONT,
+            },
+            marker={
+                "size": sizes,
+                "color": [style["color"] for style in styles],
+                "opacity": opacities,
+                "line": {
+                    "color": [style["line_color"] for style in styles],
+                    "width": [style["line_width"] for style in styles],
+                },
+            },
+            hovertext=[style["hover"] for style in styles],
+            hovertemplate="%{hovertext}<extra></extra>",
+            showlegend=False,
+        )
+    )
+
+    fig.add_trace(
+        go.Scatter(
+            x=[map_data["leader_x"][0]],
+            y=[map_data["leader_y"][0]],
+            mode="markers",
+            marker={
+                "symbol": "circle-open",
+                "size": 22,
+                "color": GOLD,
+                "line": {"color": GOLD, "width": 3.2},
+            },
+            hoverinfo="skip",
+            showlegend=False,
+        )
+    )
+
+    fig.add_trace(
+        go.Scatter(
+            x=[bounds["hud_x"]],
+            y=[bounds["hud_y"]],
+            mode="text",
+            text=[build_hud_text(map_data, 0)],
+            textposition="middle center",
+            textfont={"size": 18, "color": TEXT_LIGHT, "family": FONT},
+            hoverinfo="skip",
+            showlegend=False,
+        )
+    )
+
+    fig.frames = [build_frame(map_data, styles, frame) for frame in range(len(frame_labels))]
+
+    apply_f1_theme(fig, height=800)
+    fig.update_xaxes(visible=False, range=[bounds["x_min"], bounds["x_max"]], autorange=False)
     fig.update_yaxes(
         visible=False,
         range=[bounds["y_min"], bounds["y_max"]],
@@ -300,22 +293,8 @@ def style_race_map(fig, bounds):
         scaleanchor="x",
         scaleratio=1,
     )
-
-
-def build_race_map_figure(map_data, speed_multiplier=4, highlight_driver="ALL"):
-    styles = [get_driver_style(driver, highlight_driver) for driver in map_data["drivers"]]
-    frame_labels = map_data["frame_labels"]
-
-    fig = go.Figure()
-    add_track(fig, map_data["track"])
-    add_start_finish(fig, map_data["track"])
-    add_cars(fig, map_data, styles)
-    add_leader_ring(fig, map_data)
-    add_hud(fig, map_data)
-    fig.frames = [build_frame(map_data, styles, frame) for frame in range(len(frame_labels))]
-
-    style_race_map(fig, map_data["bounds"])
     fig.update_layout(
+        margin={"l": 16, "r": 16, "t": 12, "b": 122},
         annotations=build_lap_markers(map_data["frame_laps"]),
         updatemenus=[build_play_buttons(map_data["dt_step"], speed_multiplier)],
         sliders=[build_slider(frame_labels)],

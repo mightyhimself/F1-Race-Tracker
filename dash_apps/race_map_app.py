@@ -40,74 +40,67 @@ def build_driver_options(drivers):
     return options
 
 
-def build_laps_card(map_data):
+def build_kpi_row(map_data, speed, highlight_driver):
     start_lap = map_data["start_lap"]
     end_lap = map_data["end_lap"]
     num_laps = end_lap - start_lap + 1
     lap_word = "lap" if num_laps == 1 else "laps"
 
-    return make_kpi_card(
-        title="Loaded Laps",
-        value=f"Laps {start_lap} – {end_lap}",
-        subtitle=f"{num_laps} {lap_word} of {map_data['total_laps']} total",
-        subtitle_mono=True,
-    )
-
-
-def build_active_cars_card(map_data):
     counts = map_data["frame_active_counts"]
-    lap_range = f"laps {map_data['start_lap']}–{map_data['end_lap']}"
-    difference = counts[-1] - counts[0]
-    car_word = "car" if abs(difference) == 1 else "cars"
+    lap_range = f"laps {start_lap}–{end_lap}"
+    diff = counts[-1] - counts[0]
+    car_word = "car" if abs(diff) == 1 else "cars"
 
-    if difference < 0:
-        value = f"{counts[0]} → {counts[-1]}"
-        subtitle = f"{abs(difference)} {car_word} retired in {lap_range}"
-    elif difference > 0:
-        value = f"{counts[0]} → {counts[-1]}"
-        subtitle = f"{difference} {car_word} joined in {lap_range}"
+    if diff < 0:
+        cars_value = f"{counts[0]} → {counts[-1]}"
+        cars_subtitle = f"{abs(diff)} {car_word} retired in {lap_range}"
+    elif diff > 0:
+        cars_value = f"{counts[0]} → {counts[-1]}"
+        cars_subtitle = f"{diff} {car_word} joined in {lap_range}"
     elif min(counts) != max(counts):
-        value = f"{min(counts)}–{max(counts)}"
-        subtitle = "Active range across loaded laps"
+        cars_value = f"{min(counts)}–{max(counts)}"
+        cars_subtitle = "Active range across loaded laps"
     else:
-        value = str(counts[0])
-        subtitle = "Tracked on circuit"
+        cars_value = str(counts[0])
+        cars_subtitle = "Tracked on circuit"
 
-    return make_kpi_card(title="Active Cars", value=value, subtitle=subtitle)
-
-
-def build_speed_card(speed):
-    return make_kpi_card(title="Playback Speed", value=f"{speed}x", subtitle="")
-
-
-def build_highlight_card(map_data, highlight_driver):
     if highlight_driver == "ALL":
-        value = "None"
-        subtitle = "Showing all cars equally"
-        color = "#A0A0B2"
+        hl_value = "None"
+        hl_subtitle = "Showing all cars equally"
+        hl_color = "#A0A0B2"
     else:
-        value = highlight_driver
-        subtitle = ""
-        color = "#FFFFFF"
+        hl_value = highlight_driver
+        hl_subtitle = ""
+        hl_color = "#FFFFFF"
         for driver in map_data["drivers"]:
             if driver["code"] == highlight_driver:
-                color = driver["color"]
+                hl_color = driver["color"]
+                break
 
-    return make_kpi_card(
-        title="Highlighted Driver",
-        value=value,
-        subtitle=subtitle,
-        border_color=color,
-        value_color=color,
-    )
-
-
-def build_kpi_row(map_data, speed, highlight_driver):
     cards = [
-        build_laps_card(map_data),
-        build_active_cars_card(map_data),
-        build_speed_card(speed),
-        build_highlight_card(map_data, highlight_driver),
+        make_kpi_card(
+            title="Loaded Laps",
+            value=f"Laps {start_lap} – {end_lap}",
+            subtitle=f"{num_laps} {lap_word} of {map_data['total_laps']} total",
+            subtitle_mono=True,
+        ),
+        make_kpi_card(
+            title="Active Cars",
+            value=cars_value,
+            subtitle=cars_subtitle,
+        ),
+        make_kpi_card(
+            title="Playback Speed",
+            value=f"{speed}x",
+            subtitle="",
+        ),
+        make_kpi_card(
+            title="Highlighted Driver",
+            value=hl_value,
+            subtitle=hl_subtitle,
+            border_color=hl_color,
+            value_color=hl_color,
+        ),
     ]
     return html.Div(cards, className="row g-3 mb-4")
 
@@ -121,71 +114,66 @@ def make_dropdown(label, dropdown_id, column_class, options, value=None, placeho
         placeholder=placeholder,
         className="f1-dash-dropdown",
     )
-    label_element = html.Label(label, className="console-label mb-2 d-block")
-    return html.Div([label_element, dropdown], className=column_class)
+    label_el = html.Label(label, className="console-label mb-2 d-block")
+    return html.Div([label_el, dropdown], className=column_class)
 
 
-def build_selection_card():
+def build_layout():
     load_button = html.Button(
         "Load Laps",
         id="rm-load-btn",
         n_clicks=0,
         className="btn btn-f1 w-100 fw-semibold py-2",
     )
-    controls = [
-        make_dropdown("From Lap", "rm-start-lap", "col-6 col-md-2", [], placeholder="Start"),
-        make_dropdown("To Lap", "rm-end-lap", "col-6 col-md-2", [], placeholder="End"),
-        make_dropdown("Speed", "rm-speed", "col-6 col-md-2", SPEED_OPTIONS, value=4),
-        make_dropdown(
-            "Highlight Driver", "rm-highlight", "col-6 col-md-4", [ALL_DRIVERS_OPTION], value="ALL"
+    selection_card = html.Div(
+        html.Div(
+            html.Div(
+                [
+                    make_dropdown("From Lap", "rm-start-lap", "col-6 col-md-2", [], placeholder="Start"),
+                    make_dropdown("To Lap", "rm-end-lap", "col-6 col-md-2", [], placeholder="End"),
+                    make_dropdown("Speed", "rm-speed", "col-6 col-md-2", SPEED_OPTIONS, value=4),
+                    make_dropdown(
+                        "Highlight Driver", "rm-highlight", "col-6 col-md-4", [ALL_DRIVERS_OPTION], value="ALL"
+                    ),
+                    html.Div(load_button, className="col-12 col-md-2"),
+                ],
+                className="row g-3 align-items-end",
+            ),
+            className="card-body p-3 p-md-4",
         ),
-        html.Div(load_button, className="col-12 col-md-2"),
-    ]
-    row = html.Div(controls, className="row g-3 align-items-end")
-    card_body = html.Div(row, className="card-body p-3 p-md-4")
-    return html.Div(card_body, className="card f1-card border-0 shadow-sm mb-4")
-
-
-def build_map_header():
-    title = html.H2("2D Race Replay", className="h5 fw-bold mb-1")
-    badge = html.Span(
-        f"Max {RACE_MAP_MAX_LAP_RANGE} laps per load",
-        className="badge text-bg-dark border border-secondary px-2 py-2 font-mono small",
+        className="card f1-card border-0 shadow-sm mb-4",
     )
-    return html.Div(
-        [title, badge],
+
+    map_header = html.Div(
+        [
+            html.H2("2D Race Replay", className="h5 fw-bold mb-1"),
+            html.Span(
+                f"Max {RACE_MAP_MAX_LAP_RANGE} laps per load",
+                className="badge text-bg-dark border border-secondary px-2 py-2 font-mono small",
+            ),
+        ],
         className="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3",
     )
 
-
-def build_map_guide():
-    gold_ring = html.Strong("Gold ring", style={"color": "#FFD700"})
-    white_ring = html.Strong("White ring", className="text-light")
-
-    return html.Div(
+    map_guide = html.Div(
         [
             html.Span("How to read:", className="console-label text-f1-red me-1"),
-            html.Span([gold_ring, " = Race Leader (P1)"]),
+            html.Span([html.Strong("Gold ring", style={"color": "#FFD700"}), " = Race Leader (P1)"]),
             html.Span("·", className="text-muted"),
-            html.Span([white_ring, " = 2nd car of team"]),
+            html.Span([html.Strong("White ring", className="text-light"), " = 2nd car of team"]),
         ],
         className="chart-guide d-flex flex-wrap align-items-center gap-3 px-3 py-2 rounded-2 mb-3 small",
     )
 
-
-def build_map_card():
     loading_figure = build_empty_figure("Loading race positions...", height=620)
     graph_container = html.Div(make_graph("rm-map-graph", loading_figure), id="rm-graph-container")
-    card_body = html.Div(
-        [build_map_header(), build_map_guide(), graph_container],
-        className="card-body p-4",
+    map_card = html.Div(
+        html.Div([map_header, map_guide, graph_container], className="card-body p-4"),
+        className="card f1-card border-0 shadow-sm",
     )
-    return html.Div(card_body, className="card f1-card border-0 shadow-sm")
 
-
-def build_layout():
     results = dcc.Loading(
-        [html.Div(id="rm-kpi-row"), build_map_card()],
+        [html.Div(id="rm-kpi-row"), map_card],
         type="circle",
         color=ACCENT_RED,
     )
@@ -193,7 +181,7 @@ def build_layout():
     return html.Div(
         [
             dcc.Location(id="rm-url", refresh=False),
-            build_selection_card(),
+            selection_card,
             html.Div(id="rm-status"),
             results,
         ],
@@ -237,12 +225,8 @@ def register_race_map_app(flask_app):
         lap_options = [{"label": f"Lap {lap}", "value": lap} for lap in range(1, total_laps + 1)]
         driver_options = build_driver_options(metadata["drivers"])
 
-        start_lap = None
-        end_lap = None
-        if total_laps > 0:
-            start_lap = 1
-            end_lap = min(RACE_MAP_DEFAULT_END_LAP, total_laps)
-
+        start_lap = 1 if total_laps > 0 else None
+        end_lap = min(RACE_MAP_DEFAULT_END_LAP, total_laps) if total_laps > 0 else None
         return lap_options, start_lap, lap_options, end_lap, driver_options, "ALL"
 
     @dash_app.callback(
@@ -278,6 +262,7 @@ def register_race_map_app(flask_app):
         figure = build_race_map_figure(
             map_data, speed_multiplier=speed, highlight_driver=highlight_driver
         )
+        # New graph ID forces Plotly to reset the animation when settings change
         graph_id = f"rm-graph-{start_lap}-{end_lap}-{speed}-{highlight_driver}"
         return html.Div(), kpi_row, make_graph(graph_id, figure)
 
