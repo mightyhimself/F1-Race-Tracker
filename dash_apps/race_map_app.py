@@ -3,7 +3,13 @@ from dash import Dash, Input, Output, State, dcc, html
 from charts.map_charts import build_race_map_figure
 from charts.theme import build_empty_figure
 from config import ACCENT_RED, RACE_MAP_DEFAULT_END_LAP, RACE_MAP_MAX_LAP_RANGE
-from dash_apps import DASH_INDEX_STRING, make_kpi_card, parse_session_from_search
+from dash_apps import (
+    DASH_INDEX_STRING,
+    STYLESHEETS,
+    make_kpi_card,
+    parse_session_from_search,
+    show_warning,
+)
 from data.loader import load_session
 from data.race_map import get_race_map_data, get_race_map_metadata
 
@@ -14,10 +20,6 @@ SPEED_OPTIONS = [
     {"label": "4x", "value": 4},
     {"label": "8x", "value": 8},
 ]
-
-
-def show_warning(message):
-    return html.Div(message, className="alert alert-warning mb-3")
 
 
 def make_graph(graph_id, figure):
@@ -74,14 +76,8 @@ def build_active_cars_card(map_data):
     return make_kpi_card(title="Active Cars", value=value, subtitle=subtitle)
 
 
-def build_speed_card(map_data, speed):
-    num_frames = len(map_data["frame_labels"])
-    return make_kpi_card(
-        title="Playback Speed",
-        value=f"{speed}x",
-        subtitle=f"{num_frames} frames ({map_data['dt_step']}s step)",
-        subtitle_mono=True,
-    )
+def build_speed_card(speed):
+    return make_kpi_card(title="Playback Speed", value=f"{speed}x", subtitle="")
 
 
 def build_highlight_card(map_data, highlight_driver):
@@ -91,7 +87,7 @@ def build_highlight_card(map_data, highlight_driver):
         color = "#A0A0B2"
     else:
         value = highlight_driver
-        subtitle = "Emphasized on track"
+        subtitle = ""
         color = "#FFFFFF"
         for driver in map_data["drivers"]:
             if driver["code"] == highlight_driver:
@@ -110,7 +106,7 @@ def build_kpi_row(map_data, speed, highlight_driver):
     cards = [
         build_laps_card(map_data),
         build_active_cars_card(map_data),
-        build_speed_card(map_data, speed),
+        build_speed_card(speed),
         build_highlight_card(map_data, highlight_driver),
     ]
     return html.Div(cards, className="row g-3 mb-4")
@@ -151,17 +147,13 @@ def build_selection_card():
 
 
 def build_map_header():
-    title = html.H2("2D Circuit Replay", className="h5 fw-bold mb-1")
-    description = html.P(
-        "Synchronized car positions around the circuit across your chosen lap range.",
-        className="small text-muted mb-0",
-    )
+    title = html.H2("2D Race Replay", className="h5 fw-bold mb-1")
     badge = html.Span(
         f"Max {RACE_MAP_MAX_LAP_RANGE} laps per load",
         className="badge text-bg-dark border border-secondary px-2 py-2 font-mono small",
     )
     return html.Div(
-        [html.Div([title, description]), badge],
+        [title, badge],
         className="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3",
     )
 
@@ -173,13 +165,9 @@ def build_map_guide():
     return html.Div(
         [
             html.Span("How to read:", className="console-label text-f1-red me-1"),
-            html.Span("Official team colors"),
-            html.Span("·", className="text-muted"),
             html.Span([gold_ring, " = Race Leader (P1)"]),
             html.Span("·", className="text-muted"),
             html.Span([white_ring, " = 2nd car of team"]),
-            html.Span("·", className="text-muted"),
-            html.Span("Use Play/Pause or drag the slider below the map"),
         ],
         className="chart-guide d-flex flex-wrap align-items-center gap-3 px-3 py-2 rounded-2 mb-3 small",
     )
@@ -219,11 +207,7 @@ def register_race_map_app(flask_app):
         server=flask_app,
         url_base_pathname="/dash/race-map/",
         title="2D Race Map",
-        external_stylesheets=[
-            "https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css",
-            "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Titillium+Web:wght@400;600;700;900&display=swap",
-            "/static/css/style.css",
-        ],
+        external_stylesheets=STYLESHEETS,
     )
     dash_app.index_string = DASH_INDEX_STRING
     dash_app.layout = build_layout()

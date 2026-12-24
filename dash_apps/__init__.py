@@ -2,6 +2,12 @@ from urllib.parse import parse_qs
 
 from dash import html
 
+STYLESHEETS = [
+    "https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css",
+    "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Titillium+Web:wght@400;600;700;900&display=swap",
+    "/static/css/style.css",
+]
+
 DASH_INDEX_STRING = """<!DOCTYPE html>
 <html lang="en" data-bs-theme="dark">
   <head>
@@ -38,6 +44,10 @@ def parse_session_from_search(search):
         return int(year), gp_name, session_code
     except ValueError:
         return None
+
+
+def show_warning(message):
+    return html.Div(message, className="alert alert-warning mb-3")
 
 
 def make_kpi_card(
