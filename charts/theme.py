@@ -14,28 +14,28 @@ COMPOUND_COLORS = {
 
 def apply_f1_theme(fig, height):
     fig.update_layout(
-        template = "plotly_dark",
-        paper_bgcolor = BG_CARD,
-        plot_bgcolor = BG_CARD,
-        font = {"color": TEXT_LIGHT, "family": "system-ui, -apple-system, sans-serif"},
-        xaxis = {"gridcolor": GRID_COLOR, "zerolinecolor": GRID_COLOR},
-        yaxis = {"gridcolor": GRID_COLOR, "zerolinecolor": GRID_COLOR},
-        margin = {"l": 50, "r": 30, "t": 30, "b": 45},
-        height = height,
+        template="plotly_dark",
+        paper_bgcolor=BG_CARD,
+        plot_bgcolor=BG_CARD,
+        font={"color": TEXT_LIGHT, "family": "system-ui, -apple-system, sans-serif"},
+        xaxis={"gridcolor": GRID_COLOR, "zerolinecolor": GRID_COLOR},
+        yaxis={"gridcolor": GRID_COLOR, "zerolinecolor": GRID_COLOR},
+        margin={"l": 50, "r": 30, "t": 30, "b": 45},
+        height=height,
     )
 
 
 def figure_to_html(fig):
     return fig.to_html(
-        full_html = False,
-        include_plotlyjs = False,
-        config = {"responsive": True, "displayModeBar": "hover"},
+        full_html=False,
+        include_plotlyjs=False,
+        config={"responsive": True, "displayModeBar": "hover"},
     )
 
 
 def build_empty_figure(message, height=540):
     fig = go.Figure()
-    apply_f1_theme(fig, height = height)
+    apply_f1_theme(fig, height=height)
     fig.update_layout(
         xaxis={"visible": False},
         yaxis={"visible": False},
